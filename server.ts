@@ -141,6 +141,16 @@ async function startServer() {
           break;
         }
 
+        case 'rps:pick': {
+          const res = roomManager.submitRpsPick(currentToken, msg.choice);
+          if (!res.ok) {
+            send(ws, { type: 'error', code: res.code, message: res.message });
+            return;
+          }
+          broadcastToRoom(res.room.code, { type: 'rps:updated', room: res.room });
+          break;
+        }
+
         case 'move:submit': {
           const res = roomManager.submitMove(currentToken, msg.pitIndex, msg.dir);
           if (!res.ok) {

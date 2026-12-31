@@ -10,6 +10,14 @@ import {
   type PlayerId,
   type RuleOptions,
 } from '../game/types';
+import {
+  isValidRpsChoice,
+  randomRpsChoice,
+  resolveRps,
+  type RpsChoice,
+  type RpsLastResult,
+  type RpsSnapshot,
+} from '../game/rps';
 import type {
   OnlinePlayerInfo,
   RoomSnapshot,
@@ -21,11 +29,21 @@ export interface PlayerSlot extends OnlinePlayerInfo {
   disconnectedAt: number | null;
 }
 
+interface InternalRpsState {
+  round: number;
+  phase: 'choosing' | 'reveal' | 'done';
+  choices: [RpsChoice | null, RpsChoice | null];
+  lastResult: RpsLastResult | null;
+  deadlineMs: number | null;
+  nextPhaseAtMs: number | null;
+}
+
 export interface RoomRecord {
   code: string;
-  status: 'waiting' | 'playing' | 'gameover';
+  status: 'waiting' | 'rps' | 'playing' | 'gameover';
   players: [PlayerSlot | null, PlayerSlot | null];
   state: ReturnType<typeof createInitialGameState>;
+  rps: InternalRpsState | null;
   startingPlayer: PlayerId;
   turnDeadlineMs: number | null;
   turnDurationMs: number;
@@ -42,6 +60,9 @@ export interface RoomEvent {
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const DEFAULT_TURN_MS = 35000;
+const RPS_DURATION_MS = 12000;
+const RPS_DRAW_HOLD_MS = 1600;
+const RPS_WIN_HOLD_MS = 1900;
 const RECONNECT_GRACE_MS = 45000;
 const VALID_REACTION_IDS = new Set(REACTIONS.map((r) => r.id));
 
@@ -92,6 +113,52 @@ export class RoomManager {
     return this.quickQueue.length;
   }
 
+  private rpsToSnapshot(rps: InternalRpsState | null): RpsSnapshot | null {
+    if (!rps) return null;
+    return {
+      round: rps.round,
+      phase: rps.phase,
+      picked: [rps.choices[0] !== null, rps.choices[1] !== null],
+      lastResult: rps.lastResult,
+      deadlineMs: rps.deadlineMs,
+      durationMs: RPS_DURATION_MS,
+    };
+  }
+
+  private startRps(record: RoomRecord, now: number): void {
+    record.status = 'rps';
+    record.turnDeadlineMs = null;
+    record.rps = {
+      round: 1,
+      phase: 'choosing',
+      choices: [null, null],
+      lastResult: null,
+      deadlineMs: now + RPS_DURATION_MS,
+      nextPhaseAtMs: null,
+    };
+    record.updatedAt = now;
+  }
+
+  private resolveCurrentRps(record: RoomRecord, now: number): void {
+    const rps = record.rps;
+    if (!rps || rps.phase !== 'choosing') return;
+    const c0 = rps.choices[0] ?? randomRpsChoice();
+    const c1 = rps.choices[1] ?? randomRpsChoice();
+    rps.choices = [c0, c1];
+    const winner = resolveRps(c0, c1);
+    rps.lastResult = { round: rps.round, choices: [c0, c1], winner };
+    rps.deadlineMs = null;
+    if (winner === 'draw') {
+      rps.phase = 'reveal';
+      rps.nextPhaseAtMs = now + RPS_DRAW_HOLD_MS;
+    } else {
+      rps.phase = 'done';
+      record.startingPlayer = winner;
+      rps.nextPhaseAtMs = now + RPS_WIN_HOLD_MS;
+    }
+    record.updatedAt = now;
+  }
+
   private toSnapshot(room: RoomRecord): RoomSnapshot {
     const players: OnlinePlayerInfo[] = [];
     for (const slot of room.players) {
@@ -110,6 +177,7 @@ export class RoomManager {
       status: room.status,
       players,
       state: room.state,
+      rps: this.rpsToSnapshot(room.rps),
       turnDeadlineMs: room.turnDeadlineMs,
       turnDurationMs: room.turnDurationMs,
       lastMoveSeq: room.lastMoveSeq,
@@ -140,6 +208,7 @@ export class RoomManager {
       status: 'waiting',
       players: [player, null],
       state: createInitialGameState(rules, 0),
+      rps: null,
       startingPlayer: 0,
       turnDeadlineMs: null,
       turnDurationMs: this.turnDurationMs,
@@ -214,9 +283,8 @@ export class RoomManager {
     this.tokenToRoom.set(token, { code, seat: openSeat });
 
     if (record.players[0] && record.players[1] && record.status === 'waiting') {
-      record.status = 'playing';
-      record.state = createInitialGameState(record.state.rules, record.startingPlayer);
-      record.turnDeadlineMs = now + record.turnDurationMs;
+      record.state = createInitialGameState(record.state.rules, 0);
+      this.startRps(record, now);
     }
     record.updatedAt = now;
 
@@ -335,6 +403,35 @@ export class RoomManager {
     };
   }
 
+  submitRpsPick(
+    token: string,
+    choice: RpsChoice,
+  ): { ok: true; room: RoomSnapshot } | { ok: false; code: string; message: string } {
+    const ref = this.tokenToRoom.get(token);
+    if (!ref) return { ok: false, code: 'NOT_IN_ROOM', message: 'Bạn chưa vào phòng.' };
+    const record = this.rooms.get(ref.code);
+    if (!record) return { ok: false, code: 'ROOM_NOT_FOUND', message: 'Phòng không tồn tại.' };
+    if (record.status !== 'rps' || !record.rps || record.rps.phase !== 'choosing') {
+      return { ok: false, code: 'RPS_NOT_ACTIVE', message: 'Hiện không trong lượt oẳn tù xì.' };
+    }
+    if (!isValidRpsChoice(choice)) {
+      return { ok: false, code: 'INVALID_CHOICE', message: 'Lựa chọn không hợp lệ.' };
+    }
+    if (record.rps.choices[ref.seat] !== null) {
+      return { ok: true, room: this.toSnapshot(record) };
+    }
+
+    const now = this.nowFn();
+    record.rps.choices[ref.seat] = choice;
+    record.updatedAt = now;
+
+    if (record.rps.choices[0] !== null && record.rps.choices[1] !== null) {
+      this.resolveCurrentRps(record, now);
+    }
+
+    return { ok: true, room: this.toSnapshot(record) };
+  }
+
   getPlayerRef(token: string): { code: string; seat: PlayerId } | undefined {
     return this.tokenToRoom.get(token);
   }
@@ -370,13 +467,12 @@ export class RoomManager {
       record.players[1].wantsRematch;
 
     if (bothReady) {
-      record.startingPlayer = record.startingPlayer === 0 ? 1 : 0;
-      record.state = createInitialGameState(record.state.rules, record.startingPlayer);
-      record.status = 'playing';
-      record.turnDeadlineMs = this.nowFn() + record.turnDurationMs;
+      const now = this.nowFn();
+      record.state = createInitialGameState(record.state.rules, 0);
       record.lastMoveSeq += 1;
       record.players[0]!.wantsRematch = false;
       record.players[1]!.wantsRematch = false;
+      this.startRps(record, now);
     }
 
     return { ok: true, room: this.toSnapshot(record), restarted: bothReady };
@@ -414,6 +510,7 @@ export class RoomManager {
     }
 
     record.status = 'waiting';
+    record.rps = null;
     record.turnDeadlineMs = null;
     record.updatedAt = this.nowFn();
     return { code: ref.code, room: this.toSnapshot(record) };
@@ -428,6 +525,41 @@ export class RoomManager {
     const events: RoomEvent[] = [];
 
     for (const [code, record] of this.rooms.entries()) {
+      // Advance authoritative Oẳn Tù Xì phase / timeout
+      if (record.status === 'rps' && record.rps) {
+        const rps = record.rps;
+        if (rps.phase === 'choosing' && rps.deadlineMs !== null && now >= rps.deadlineMs) {
+          this.resolveCurrentRps(record, now);
+          events.push({
+            targetRoom: code,
+            message: { type: 'rps:updated', room: this.toSnapshot(record) },
+          });
+        } else if (rps.phase === 'reveal' && rps.nextPhaseAtMs !== null && now >= rps.nextPhaseAtMs) {
+          // Draw hold ended -> start next round
+          rps.round += 1;
+          rps.phase = 'choosing';
+          rps.choices = [null, null];
+          rps.deadlineMs = now + RPS_DURATION_MS;
+          rps.nextPhaseAtMs = null;
+          record.updatedAt = now;
+          events.push({
+            targetRoom: code,
+            message: { type: 'rps:updated', room: this.toSnapshot(record) },
+          });
+        } else if (rps.phase === 'done' && rps.nextPhaseAtMs !== null && now >= rps.nextPhaseAtMs) {
+          // Winner decided -> launch Ô Ăn Quan with winner going first!
+          record.rps = null;
+          record.status = 'playing';
+          record.state = createInitialGameState(record.state.rules, record.startingPlayer);
+          record.turnDeadlineMs = now + record.turnDurationMs;
+          record.updatedAt = now;
+          events.push({
+            targetRoom: code,
+            message: { type: 'room:updated', room: this.toSnapshot(record) },
+          });
+        }
+      }
+
       // Auto-play on turn timeout
       if (
         record.status === 'playing' &&

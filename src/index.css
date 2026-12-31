@@ -82,6 +82,36 @@
   }
 }
 
+@keyframes rpsShake {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-10px) rotate(-6deg);
+  }
+  50% {
+    transform: translateY(2px) rotate(4deg);
+  }
+  75% {
+    transform: translateY(-8px) rotate(-4deg);
+  }
+}
+
+@keyframes rpsPop {
+  0% {
+    transform: scale(0.76);
+    opacity: 0.7;
+  }
+  65% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
 .anim-callout {
   animation: floatUpFade 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
@@ -94,10 +124,21 @@
   animation: gentleModalIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+.anim-rps-shake {
+  animation: rpsShake 0.42s ease-in-out infinite;
+}
+
+.anim-rps-pop {
+  animation: rpsPop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-callout,
   .anim-reaction,
-  .anim-modal {
+  .anim-modal,
+  .anim-rps-shake,
+  .anim-rps-pop {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
   }
 }

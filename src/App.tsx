@@ -42,11 +42,17 @@ import {
   type PlayerId,
   type RuleOptions,
 } from './game/types';
+import {
+  randomRpsChoice,
+  resolveRps,
+  type RpsChoice,
+} from './game/rps';
 import type { RoomSnapshot, ServerToClientMessage } from './game/netTypes';
 import { TitleEmblem } from './components/TitleEmblem';
 import { LobbyModal } from './components/LobbyModal';
 import { StatusModal } from './components/StatusModal';
 import { RulesModal } from './components/RulesModal';
+import { RpsModal, type LocalRpsView } from './components/RpsModal';
 import { QuanStoneIcon, ReactionSvg } from './components/ReactionIcons';
 
 interface FloatingCallout {
@@ -95,6 +101,17 @@ export default function App() {
   const [reactionsOpen, setReactionsOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [rpsOpen, setRpsOpen] = useState(false);
+  const [onlineMyRpsPicked, setOnlineMyRpsPicked] = useState(false);
+  const [localRps, setLocalRps] = useState<LocalRpsView>({
+    round: 1,
+    phase: 'choosing',
+    activeSeat: 0,
+    picked: [false, false],
+    myChoice: null,
+    lastResult: null,
+    shakeBeat: 0,
+  });
 
   const [rules, setRules] = useState<RuleOptions>({ allowQuanNon: true, quanValue: 10 });
   const [gameState, setGameState] = useState<GameState>(() => createInitialGameState());
@@ -102,6 +119,12 @@ export default function App() {
   const [previewSide, setPreviewSide] = useState<'left' | 'right' | null>(null);
   const [hintMove, setHintMove] = useState<{ pitIndex: number; dir: MoveDirection } | null>(null);
   const [animating, setAnimating] = useState(false);
+
+  const rpsTimersRef = useRef<number[]>([]);
+  const localRpsP0Ref = useRef<RpsChoice | null>(null);
+  const localRpsModeRef = useRef<GameMode>('ai');
+  const localRpsDiffRef = useRef<AiDifficulty | undefined>(undefined);
+  const lastOnlineRpsKeyRef = useRef<string>('');
 
   const [callouts, setCallouts] = useState<FloatingCallout[]>([]);
   const [reactions, setReactions] = useState<FloatingReaction[]>([]);
@@ -222,21 +245,66 @@ export default function App() {
     }, 2400);
   }, []);
 
+  const clearRpsTimers = useCallback(() => {
+    for (const id of rpsTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    rpsTimersRef.current = [];
+  }, []);
+
+  const pendingLocalStateRef = useRef<GameState | null>(null);
+  const executeLocalMoveTracked = useCallback((pitIndex: number, dir: MoveDirection) => {
+    const cur = stateRef.current;
+    if (cur.animating || cur.gameState.phase !== 'playing') return;
+
+    const result = executeMove(cur.gameState, pitIndex, dir);
+    pendingLocalStateRef.current = result.nextState;
+    setSelectedPit(null);
+    setPreviewSide(null);
+    setHintMove(null);
+    setAnimating(true);
+    engineRef.current?.clearPreviewArc();
+    engineRef.current?.playMoveSequence(result.steps, result.nextState);
+  }, []);
+
+  // Trigger AI turn smoothly after player finishes animating (or after resuming from pause / AI winning RPS)
+  const maybeScheduleAiTurn = useCallback(
+    (nextState: GameState) => {
+      if (aiTimerRef.current !== null) {
+        window.clearTimeout(aiTimerRef.current);
+        aiTimerRef.current = null;
+      }
+      const cur = stateRef.current;
+      if (cur.mode !== 'ai' || nextState.phase !== 'playing' || nextState.turn !== 1) return;
+
+      aiTimerRef.current = window.setTimeout(() => {
+        aiTimerRef.current = null;
+        if (stateRef.current.screen !== 'playing' || stateRef.current.mode !== 'ai') return;
+        const move = chooseAiMove(nextState, stateRef.current.aiDifficulty);
+        if (move) {
+          executeLocalMoveTracked(move.pitIndex, move.dir);
+        }
+      }, 620);
+    },
+    [executeLocalMoveTracked],
+  );
+
   const startLocalGame = useCallback(
-    (nextMode: GameMode, difficulty?: AiDifficulty) => {
+    (nextMode: GameMode, difficulty?: AiDifficulty, startingPlayer: PlayerId = 0) => {
+      clearRpsTimers();
       audioRef.current?.unlock();
       audioRef.current?.setAmbientEnabled(ambientOn);
       if (aiTimerRef.current !== null) {
         window.clearTimeout(aiTimerRef.current);
         aiTimerRef.current = null;
       }
-      if (nextMode !== 'online') {
+      if (nextMode !== 'online' && stateRef.current.activeRoom !== null) {
         netRef.current?.send({ type: 'room:leave' });
         setActiveRoom(null);
         setWaitingQueue(false);
       }
 
-      const fresh = createInitialGameState(stateRef.current.rules, 0);
+      const fresh = createInitialGameState(stateRef.current.rules, startingPlayer);
       setMode(nextMode);
       if (difficulty) setAiDifficulty(difficulty);
       setGameState(fresh);
@@ -246,9 +314,17 @@ export default function App() {
       setAnimating(false);
       setLobbyOpen(false);
       setRulesOpen(false);
+      setRpsOpen(false);
       setReactionsOpen(false);
       setThemeMenuOpen(false);
       setScreen('playing');
+
+      // Keep refs immediately in sync so AI opening turn schedules cleanly if AI won Oẳn Tù Xì
+      stateRef.current.mode = nextMode;
+      stateRef.current.screen = 'playing';
+      stateRef.current.gameState = fresh;
+      stateRef.current.animating = false;
+      if (difficulty) stateRef.current.aiDifficulty = difficulty;
 
       (document.activeElement as HTMLElement | null)?.blur?.();
 
@@ -256,10 +332,160 @@ export default function App() {
       engineRef.current?.setOpponentHover(null);
       engineRef.current?.syncState(fresh);
       engineRef.current?.setScreenMode('playing');
-      audioRef.current?.playTurnStart(true);
+      audioRef.current?.playTurnStart(startingPlayer === 0 || nextMode === 'local');
+
+      if (nextMode === 'ai' && startingPlayer === 1) {
+        maybeScheduleAiTurn(fresh);
+      }
     },
-    [ambientOn],
+    [ambientOn, clearRpsTimers, maybeScheduleAiTurn],
   );
+
+  const beginLocalRps = useCallback(
+    (nextMode: GameMode, difficulty?: AiDifficulty) => {
+      clearRpsTimers();
+      audioRef.current?.unlock();
+      if (aiTimerRef.current !== null) {
+        window.clearTimeout(aiTimerRef.current);
+        aiTimerRef.current = null;
+      }
+      if (nextMode !== 'online' && stateRef.current.activeRoom !== null) {
+        netRef.current?.send({ type: 'room:leave' });
+        setActiveRoom(null);
+        setWaitingQueue(false);
+      }
+      localRpsModeRef.current = nextMode;
+      localRpsDiffRef.current = difficulty;
+      localRpsP0Ref.current = null;
+      stateRef.current.mode = nextMode;
+      setMode(nextMode);
+      if (difficulty) setAiDifficulty(difficulty);
+      setLobbyOpen(false);
+      setRulesOpen(false);
+      setReactionsOpen(false);
+      setThemeMenuOpen(false);
+      setOnlineMyRpsPicked(false);
+      setLocalRps({
+        round: 1,
+        phase: 'choosing',
+        activeSeat: 0,
+        picked: [false, false],
+        myChoice: null,
+        lastResult: null,
+        shakeBeat: 0,
+      });
+      setRpsOpen(true);
+    },
+    [clearRpsTimers],
+  );
+
+  const playLocalRpsShowdown = useCallback(
+    (c0: RpsChoice, c1: RpsChoice) => {
+      clearRpsTimers();
+      setLocalRps((prev) => ({
+        ...prev,
+        phase: 'shaking',
+        picked: [true, true],
+        myChoice: c0,
+        shakeBeat: 1,
+      }));
+      audioRef.current?.playRpsShake(0);
+
+      const t1 = window.setTimeout(() => {
+        setLocalRps((prev) => ({ ...prev, shakeBeat: 2 }));
+        audioRef.current?.playRpsShake(1);
+      }, 330);
+
+      const t2 = window.setTimeout(() => {
+        setLocalRps((prev) => ({ ...prev, shakeBeat: 3 }));
+        audioRef.current?.playRpsShake(2);
+      }, 660);
+
+      const t3 = window.setTimeout(() => {
+        const winner = resolveRps(c0, c1);
+        const curMode = localRpsModeRef.current;
+        if (winner === 'draw') {
+          audioRef.current?.playRpsDraw();
+        } else {
+          audioRef.current?.playRpsReveal(winner === 0 || curMode === 'local');
+        }
+        setLocalRps((prev) => ({
+          ...prev,
+          phase: winner === 'draw' ? 'reveal' : 'done',
+          lastResult: {
+            round: prev.round,
+            choices: [c0, c1],
+            winner,
+          },
+        }));
+
+        if (winner === 'draw') {
+          const tNext = window.setTimeout(() => {
+            localRpsP0Ref.current = null;
+            setLocalRps((prev) => ({
+              round: prev.round + 1,
+              phase: 'choosing',
+              activeSeat: 0,
+              picked: [false, false],
+              myChoice: null,
+              lastResult: prev.lastResult,
+              shakeBeat: 0,
+            }));
+          }, 1250);
+          rpsTimersRef.current.push(tNext);
+        } else {
+          const tStart = window.setTimeout(() => {
+            startLocalGame(curMode, localRpsDiffRef.current, winner);
+          }, 1350);
+          rpsTimersRef.current.push(tStart);
+        }
+      }, 980);
+
+      rpsTimersRef.current.push(t1, t2, t3);
+    },
+    [clearRpsTimers, startLocalGame],
+  );
+
+  const handleRpsPick = useCallback(
+    (choice: RpsChoice) => {
+      audioRef.current?.unlock();
+      if (stateRef.current.mode === 'online') {
+        if (onlineMyRpsPicked) return;
+        setOnlineMyRpsPicked(true);
+        audioRef.current?.playSelect();
+        netRef.current?.send({ type: 'rps:pick', choice });
+        return;
+      }
+
+      if (localRps.phase !== 'choosing') return;
+
+      if (localRpsModeRef.current === 'local') {
+        if (localRps.activeSeat === 0) {
+          localRpsP0Ref.current = choice;
+          audioRef.current?.playSelect();
+          setLocalRps((prev) => ({
+            ...prev,
+            activeSeat: 1,
+            picked: [true, false],
+          }));
+        } else {
+          const p0 = localRpsP0Ref.current ?? randomRpsChoice();
+          playLocalRpsShowdown(p0, choice);
+        }
+        return;
+      }
+
+      // AI mode: simultaneous pick against random AI choice
+      playLocalRpsShowdown(choice, randomRpsChoice());
+    },
+    [onlineMyRpsPicked, localRps.phase, localRps.activeSeat, playLocalRpsShowdown],
+  );
+
+  const handleRpsQuickRandom = useCallback(() => {
+    audioRef.current?.unlock();
+    if (stateRef.current.mode === 'online' || localRps.phase !== 'choosing') return;
+    playLocalRpsShowdown(randomRpsChoice(), randomRpsChoice());
+  }, [localRps.phase, playLocalRpsShowdown]);
 
   // Sync pit badge counts into DOM elements directly (no React re-render per frame!)
   const refreshBadgeText = useCallback((state: GameState) => {
@@ -281,44 +507,6 @@ export default function App() {
   useEffect(() => {
     refreshBadgeText(gameState);
   }, [gameState, refreshBadgeText]);
-
-  // Track pending state after local move animation finishes
-  const pendingLocalStateRef = useRef<GameState | null>(null);
-  const executeLocalMoveTracked = useCallback((pitIndex: number, dir: MoveDirection) => {
-    const cur = stateRef.current;
-    if (cur.animating || cur.gameState.phase !== 'playing') return;
-
-    const result = executeMove(cur.gameState, pitIndex, dir);
-    pendingLocalStateRef.current = result.nextState;
-    setSelectedPit(null);
-    setPreviewSide(null);
-    setHintMove(null);
-    setAnimating(true);
-    engineRef.current?.clearPreviewArc();
-    engineRef.current?.playMoveSequence(result.steps, result.nextState);
-  }, []);
-
-  // Trigger AI turn smoothly after player finishes animating (or after resuming from pause)
-  const maybeScheduleAiTurn = useCallback(
-    (nextState: GameState) => {
-      if (aiTimerRef.current !== null) {
-        window.clearTimeout(aiTimerRef.current);
-        aiTimerRef.current = null;
-      }
-      const cur = stateRef.current;
-      if (cur.mode !== 'ai' || nextState.phase !== 'playing' || nextState.turn !== 1) return;
-
-      aiTimerRef.current = window.setTimeout(() => {
-        aiTimerRef.current = null;
-        if (stateRef.current.screen !== 'playing' || stateRef.current.mode !== 'ai') return;
-        const move = chooseAiMove(nextState, stateRef.current.aiDifficulty);
-        if (move) {
-          executeLocalMoveTracked(move.pitIndex, move.dir);
-        }
-      }, 620);
-    },
-    [executeLocalMoveTracked],
-  );
 
   const handleAnimationEvent = useCallback(
     (step: MoveStep, screenPt: { x: number; y: number } | null) => {
@@ -533,12 +721,13 @@ export default function App() {
 
     return () => {
       if (aiTimerRef.current !== null) window.clearTimeout(aiTimerRef.current);
+      clearRpsTimers();
       eng.dispose();
       engineRef.current = null;
       audioRef.current?.dispose();
       audioRef.current = null;
     };
-  }, [commitMoveTracked, handleAnimationEvent, onEngineAnimComplete]);
+  }, [commitMoveTracked, handleAnimationEvent, onEngineAnimComplete, clearRpsTimers]);
 
   // Keep engine screen mode, camera preset, and highlights synchronized
   useEffect(() => {
@@ -621,13 +810,27 @@ export default function App() {
           } catch {
             // ignore
           }
-          if (msg.room.status === 'playing') {
+          if (msg.room.status === 'rps') {
+            clearRpsTimers();
+            lastOnlineRpsKeyRef.current = '';
+            setMode('online');
+            stateRef.current.mode = 'online';
+            setLobbyOpen(false);
+            setRulesOpen(false);
+            setOnlineMyRpsPicked(Boolean(msg.room.rps?.picked[msg.seat]));
+            setGameState(msg.room.state);
+            setRpsOpen(true);
+            setScreen('title');
+            engineRef.current?.setViewerSeat(msg.seat);
+            engineRef.current?.syncState(msg.room.state);
+          } else if (msg.room.status === 'playing') {
             setMode('online');
             setGameState(msg.room.state);
             setSelectedPit(null);
             setHintMove(null);
             setAnimating(false);
             setLobbyOpen(false);
+            setRpsOpen(false);
             setScreen('playing');
             engineRef.current?.setViewerSeat(msg.seat);
             engineRef.current?.setOpponentHover(null);
@@ -638,8 +841,48 @@ export default function App() {
           break;
         }
 
+        case 'rps:updated': {
+          setActiveRoom(msg.room);
+          const seat = stateRef.current.mySeat;
+          const rps = msg.room.rps;
+          if (rps) {
+            setMode('online');
+            setLobbyOpen(false);
+            setRpsOpen(true);
+            setOnlineMyRpsPicked(rps.picked[seat]);
+            if (rps.phase === 'reveal' || rps.phase === 'done') {
+              const key = `${rps.round}:${rps.phase}:${rps.lastResult?.winner ?? ''}`;
+              if (key !== lastOnlineRpsKeyRef.current) {
+                lastOnlineRpsKeyRef.current = key;
+                if (rps.lastResult?.winner === 'draw') {
+                  audioRef.current?.playRpsDraw();
+                } else {
+                  audioRef.current?.playRpsReveal(rps.lastResult?.winner === seat);
+                }
+              }
+            }
+          }
+          break;
+        }
+
         case 'room:updated': {
           setActiveRoom(msg.room);
+          const seat = stateRef.current.mySeat;
+          if (msg.room.status === 'rps') {
+            lastAppliedSeqRef.current = msg.room.lastMoveSeq;
+            lastOnlineRpsKeyRef.current = '';
+            pendingOnlineMoveRef.current = null;
+            setMode('online');
+            stateRef.current.mode = 'online';
+            setLobbyOpen(false);
+            setGameState(msg.room.state);
+            setOnlineMyRpsPicked(Boolean(msg.room.rps?.picked[seat]));
+            setRpsOpen(true);
+            setScreen('title');
+            engineRef.current?.setViewerSeat(seat);
+            engineRef.current?.syncState(msg.room.state);
+            break;
+          }
           const isNormalMidAnim =
             msg.room.status === 'playing' &&
             stateRef.current.animating &&
@@ -649,7 +892,6 @@ export default function App() {
             !isNormalMidAnim &&
             (stateRef.current.screen !== 'playing' || lastAppliedSeqRef.current !== msg.room.lastMoveSeq)
           ) {
-            const seat = stateRef.current.mySeat;
             lastAppliedSeqRef.current = msg.room.lastMoveSeq;
             pendingOnlineMoveRef.current = null;
             setMode('online');
@@ -659,10 +901,13 @@ export default function App() {
             setHintMove(null);
             setAnimating(false);
             setLobbyOpen(false);
+            setRpsOpen(false);
+            setOnlineMyRpsPicked(false);
             setScreen('playing');
             engineRef.current?.setViewerSeat(seat);
             engineRef.current?.syncState(msg.room.state);
             engineRef.current?.setScreenMode('playing');
+            audioRef.current?.playTurnStart(msg.room.state.turn === seat);
           }
           break;
         }
@@ -670,6 +915,9 @@ export default function App() {
         case 'room:left':
           setActiveRoom(null);
           setWaitingQueue(false);
+          if (stateRef.current.mode === 'online') {
+            setRpsOpen(false);
+          }
           break;
 
         case 'move:applied': {
@@ -750,9 +998,9 @@ export default function App() {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const cur = stateRef.current;
 
-      if (cur.screen === 'title' && !lobbyOpen && !rulesOpen && (e.key === 'Enter' || e.key === ' ')) {
+      if (cur.screen === 'title' && !lobbyOpen && !rulesOpen && !rpsOpen && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
-        startLocalGame('ai');
+        beginLocalRps('ai');
         return;
       }
 
@@ -768,6 +1016,11 @@ export default function App() {
       }
 
       if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
+        if (rpsOpen && cur.mode !== 'online') {
+          clearRpsTimers();
+          setRpsOpen(false);
+          return;
+        }
         if (rulesOpen) {
           setRulesOpen(false);
           return;
@@ -796,7 +1049,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lobbyOpen, rulesOpen, startLocalGame, commitMoveTracked, handleResume]);
+  }, [lobbyOpen, rulesOpen, rpsOpen, beginLocalRps, clearRpsTimers, commitMoveTracked, handleResume]);
 
   const handleThemeSelect = (id: BoardThemeId) => {
     setThemeId(id);
@@ -852,11 +1105,12 @@ export default function App() {
     if (mode === 'online') {
       netRef.current?.send({ type: 'rematch:vote' });
     } else {
-      startLocalGame(mode);
+      beginLocalRps(mode);
     }
   };
 
   const handleReturnHome = () => {
+    clearRpsTimers();
     if (aiTimerRef.current !== null) {
       window.clearTimeout(aiTimerRef.current);
       aiTimerRef.current = null;
@@ -867,6 +1121,8 @@ export default function App() {
     }
     setLobbyOpen(false);
     setRulesOpen(false);
+    setRpsOpen(false);
+    setOnlineMyRpsPicked(false);
     setSelectedPit(null);
     setPreviewSide(null);
     setHintMove(null);
@@ -989,7 +1245,7 @@ export default function App() {
             <button
               type="button"
               data-start="true"
-              onClick={() => startLocalGame('ai')}
+              onClick={() => beginLocalRps('ai')}
               className="flex min-h-[52px] w-full max-w-[290px] items-center justify-center gap-2.5 rounded-2xl border border-[#ffe299]/60 bg-[#d9a23e] px-8 text-base font-bold text-[#220f09] shadow-[0_12px_32px_rgba(0,0,0,0.45)] transition-colors hover:bg-[#eab855]"
             >
               <Play className="h-5 w-5 fill-current" />
@@ -1013,7 +1269,7 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => startLocalGame('local')}
+                onClick={() => beginLocalRps('local')}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#e6b85c]/40 px-4 text-sm font-semibold text-[#f1e1c4] transition-colors hover:bg-[#4e2618]"
                 style={{ backgroundColor: 'rgba(42, 20, 13, 0.82)' }}
               >
@@ -1554,8 +1810,36 @@ export default function App() {
         />
       )}
 
+      {/* OẲN TÙ XÌ MODAL — decide who goes first */}
+      {rpsOpen && (
+        <RpsModal
+          lang={lang}
+          mode={mode}
+          viewerSeat={viewerSeat}
+          names={playerNames}
+          localState={localRps}
+          onlineRps={activeRoom?.rps ?? null}
+          onlineMyPicked={onlineMyRpsPicked}
+          onPick={handleRpsPick}
+          onQuickRandom={handleRpsQuickRandom}
+          onSkip={
+            mode !== 'online'
+              ? () => startLocalGame(localRpsModeRef.current, localRpsDiffRef.current, 0)
+              : undefined
+          }
+          onCancel={
+            mode !== 'online'
+              ? () => {
+                  clearRpsTimers();
+                  setRpsOpen(false);
+                }
+              : undefined
+          }
+        />
+      )}
+
       {/* PAUSE / VICTORY / DEFEAT MODAL */}
-      {(screen === 'paused' || screen === 'gameover') && (
+      {(screen === 'paused' || screen === 'gameover') && !rpsOpen && (
         <StatusModal
           kind={screen}
           lang={lang}

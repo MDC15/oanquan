@@ -281,6 +281,64 @@ export class GameAudio {
     osc.stop(t + 0.19);
   }
 
+  /** Playful wooden clack for Oẳn - Tù - Xì shake beat */
+  playRpsShake(step = 0): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    const base = 300 + (step % 3) * 65;
+    osc.frequency.setValueAtTime(base, t);
+    osc.frequency.exponentialRampToValueAtTime(base * 0.45, t + 0.065);
+    g.gain.setValueAtTime(0.18, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    osc.connect(g).connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.09);
+  }
+
+  /** Crisp reveal chime when hands open in Oẳn Tù Xì */
+  playRpsReveal(won: boolean): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const t = ctx.currentTime;
+    const notes = won ? [392.0, 587.33, 783.99] : [440.0, 329.63];
+    notes.forEach((f, i) => {
+      const dt = i * 0.07;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = won ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(f, t + dt);
+      g.gain.setValueAtTime(0.001, t + dt);
+      g.gain.linearRampToValueAtTime(0.18, t + dt + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.35);
+      osc.connect(g).connect(this.masterGain!);
+      osc.start(t + dt);
+      osc.stop(t + dt + 0.38);
+    });
+  }
+
+  /** Quick double wooden knock on Oẳn Tù Xì draw */
+  playRpsDraw(): void {
+    const ctx = this.ready();
+    if (!ctx || !this.masterGain) return;
+    const t = ctx.currentTime;
+    [392.0, 392.0].forEach((f, i) => {
+      const dt = i * 0.11;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t + dt);
+      g.gain.setValueAtTime(0.14, t + dt);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.16);
+      osc.connect(g).connect(this.masterGain!);
+      osc.start(t + dt);
+      osc.stop(t + dt + 0.18);
+    });
+  }
+
   playVictory(): void {
     const ctx = this.ready();
     if (!ctx || !this.masterGain) return;

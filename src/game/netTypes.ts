@@ -6,6 +6,7 @@ import type {
   PlayerId,
   RuleOptions,
 } from './types';
+import type { RpsChoice, RpsSnapshot } from './rps';
 
 export interface OnlinePlayerInfo {
   id: string;
@@ -17,9 +18,10 @@ export interface OnlinePlayerInfo {
 
 export interface RoomSnapshot {
   code: string;
-  status: 'waiting' | 'playing' | 'gameover';
+  status: 'waiting' | 'rps' | 'playing' | 'gameover';
   players: OnlinePlayerInfo[];
   state: GameState;
+  rps: RpsSnapshot | null;
   turnDeadlineMs: number | null;
   turnDurationMs: number;
   lastMoveSeq: number;
@@ -30,6 +32,7 @@ export type ClientToServerMessage =
   | { type: 'room:join'; code: string; name: string; token?: string }
   | { type: 'room:quickmatch'; name: string; rules?: Partial<RuleOptions> }
   | { type: 'room:leave' }
+  | { type: 'rps:pick'; choice: RpsChoice }
   | { type: 'move:submit'; pitIndex: number; dir: MoveDirection; clientMoveSeq?: number }
   | { type: 'pit:hover'; pitIndex: number | null; dir?: MoveDirection | null }
   | { type: 'reaction:send'; reactionId: string }
@@ -43,6 +46,7 @@ export type ServerToClientMessage =
   | { type: 'room:joined'; room: RoomSnapshot; seat: PlayerId; token: string }
   | { type: 'room:updated'; room: RoomSnapshot }
   | { type: 'room:left' }
+  | { type: 'rps:updated'; room: RoomSnapshot }
   | {
       type: 'move:applied';
       seq: number;
