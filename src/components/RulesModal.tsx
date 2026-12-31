@@ -70,7 +70,7 @@ export function RulesModal({ lang, allowQuanNon, onClose }: RulesModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 short:p-2"
       style={{ backgroundColor: 'rgba(16, 8, 5, 0.78)' }}
       role="dialog"
       aria-modal="true"
@@ -78,13 +78,13 @@ export function RulesModal({ lang, allowQuanNon, onClose }: RulesModalProps) {
       onClick={onClose}
     >
       <div
-        className="anim-modal relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#e6b85c]/50 p-5 text-[#f7eedc] shadow-[0_24px_60px_rgba(0,0,0,0.72)] sm:p-6"
+        className="anim-modal relative max-h-[94dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#e6b85c]/50 p-5 text-[#f7eedc] shadow-[0_24px_60px_rgba(0,0,0,0.72)] sm:p-6 short:max-w-3xl short:p-3.5"
         style={{ backgroundColor: 'rgba(42, 21, 14, 0.97)' }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 border-b border-[#d6a64c]/25 pb-3">
+        <div className="flex items-center justify-between gap-3 border-b border-[#d6a64c]/25 pb-3 short:pb-2">
           <h2
-            className="text-2xl font-bold tracking-tight text-[#f6d584]"
+            className="text-2xl font-bold tracking-tight text-[#f6d584] short:text-lg"
             style={{ fontFamily: 'var(--font-display)' }}
           >
             {isVi ? 'Luật Chơi Ô Ăn Quan' : 'How to Play'}
@@ -93,19 +93,19 @@ export function RulesModal({ lang, allowQuanNon, onClose }: RulesModalProps) {
             type="button"
             onClick={onClose}
             aria-label={isVi ? 'Đóng' : 'Close'}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#d6a64c]/35 text-[#e8d5b5] transition-colors hover:bg-white/10"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#d6a64c]/35 text-[#e8d5b5] transition-colors hover:bg-white/10 short:h-8 short:w-8"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="mt-4 grid gap-2.5 text-sm leading-relaxed sm:grid-cols-2">
+        <div className="mt-4 grid gap-2.5 text-sm leading-relaxed sm:grid-cols-2 short:mt-2.5 short:grid-cols-3 short:gap-2">
           {sections.map((s) => (
-            <div key={s.title} className="rounded-xl border border-[#d6a64c]/20 bg-[#26120c] px-3.5 py-2.5">
-              <div className="text-xs font-bold uppercase tracking-wide text-[#f4cf73]">
+            <div key={s.title} className="rounded-xl border border-[#d6a64c]/20 bg-[#26120c] px-3.5 py-2.5 short:px-2.5 short:py-2">
+              <div className="text-xs font-bold uppercase tracking-wide text-[#f4cf73] short:text-[10px]">
                 {s.title}
               </div>
-              <p className="mt-1 text-[13px] text-[#ecdcc0]">{s.body}</p>
+              <p className="mt-1 text-[13px] text-[#ecdcc0] short:mt-0.5 short:text-[11px] short:leading-snug">{s.body}</p>
             </div>
           ))}
         </div>
@@ -113,7 +113,7 @@ export function RulesModal({ lang, allowQuanNon, onClose }: RulesModalProps) {
         <button
           type="button"
           onClick={onClose}
-          className="mt-5 flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#d9a23e] text-sm font-bold text-[#23100a] transition-colors hover:bg-[#e8b654]"
+          className="mt-5 flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#d9a23e] text-sm font-bold text-[#23100a] transition-colors hover:bg-[#e8b654] short:mt-3 short:min-h-[38px] short:text-xs"
         >
           {isVi ? 'Đã hiểu' : 'Got it'}
         </button>

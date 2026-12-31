@@ -1234,52 +1234,54 @@ export default function App() {
 
       {/* TITLE SCREEN OVERLAY */}
       {screen === 'title' && (
-        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-between px-4 pb-5 pt-7 sm:pt-10">
+        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col items-center justify-between px-4 pb-5 pt-7 sm:pt-10 short:px-3 short:pb-2.5 short:pt-2">
           {/* Upper calm emblem region */}
-          <div className="flex flex-col items-center">
+          <div className="flex flex-col items-center short:-mb-8 short:origin-top short:scale-[0.65]">
             <TitleEmblem />
           </div>
 
           {/* Lower action cluster + single flat control hint line */}
-          <div className="pointer-events-auto flex w-full max-w-2xl flex-col items-center gap-3">
-            <button
-              type="button"
-              data-start="true"
-              onClick={() => beginLocalRps('ai')}
-              className="flex min-h-[52px] w-full max-w-[290px] items-center justify-center gap-2.5 rounded-2xl border border-[#ffe299]/60 bg-[#d9a23e] px-8 text-base font-bold text-[#220f09] shadow-[0_12px_32px_rgba(0,0,0,0.45)] transition-colors hover:bg-[#eab855]"
-            >
-              <Play className="h-5 w-5 fill-current" />
-              {isVi ? 'Chơi Ngay' : 'Play Now'}
-            </button>
-
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
+          <div className="pointer-events-auto flex w-full max-w-2xl flex-col items-center gap-3 short:gap-1.5">
+            <div className="flex w-full flex-col items-center gap-3 short:flex-row short:justify-center short:gap-2.5">
               <button
                 type="button"
-                onClick={() => {
-                  audioRef.current?.unlock();
-                  setNetError(null);
-                  setLobbyOpen(true);
-                }}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#e6b85c]/50 px-4 text-sm font-semibold text-[#f8e7c5] transition-colors hover:bg-[#4e2618]"
-                style={{ backgroundColor: 'rgba(42, 20, 13, 0.88)' }}
+                data-start="true"
+                onClick={() => beginLocalRps('ai')}
+                className="flex min-h-[52px] w-full max-w-[290px] items-center justify-center gap-2.5 rounded-2xl border border-[#ffe299]/60 bg-[#d9a23e] px-8 text-base font-bold text-[#220f09] shadow-[0_12px_32px_rgba(0,0,0,0.45)] transition-colors hover:bg-[#eab855] short:min-h-[40px] short:w-auto short:max-w-none short:rounded-xl short:px-5 short:text-sm"
               >
-                <Users className="h-4 w-4 text-[#f4cf73]" />
-                {isVi ? 'Chơi Online' : 'Online'}
+                <Play className="h-5 w-5 fill-current short:h-4 short:w-4" />
+                {isVi ? 'Chơi Ngay' : 'Play Now'}
               </button>
 
-              <button
-                type="button"
-                onClick={() => beginLocalRps('local')}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#e6b85c]/40 px-4 text-sm font-semibold text-[#f1e1c4] transition-colors hover:bg-[#4e2618]"
-                style={{ backgroundColor: 'rgba(42, 20, 13, 0.82)' }}
-              >
-                <Bot className="h-4 w-4 text-[#e6c477]" />
-                {isVi ? '2 Người' : '2 Players'}
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2.5 short:gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    audioRef.current?.unlock();
+                    setNetError(null);
+                    setLobbyOpen(true);
+                  }}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#e6b85c]/50 px-4 text-sm font-semibold text-[#f8e7c5] transition-colors hover:bg-[#4e2618] short:min-h-[40px] short:px-3.5 short:text-xs"
+                  style={{ backgroundColor: 'rgba(42, 20, 13, 0.88)' }}
+                >
+                  <Users className="h-4 w-4 text-[#f4cf73]" />
+                  {isVi ? 'Chơi Online' : 'Online'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => beginLocalRps('local')}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#e6b85c]/40 px-4 text-sm font-semibold text-[#f1e1c4] transition-colors hover:bg-[#4e2618] short:min-h-[40px] short:px-3.5 short:text-xs"
+                  style={{ backgroundColor: 'rgba(42, 20, 13, 0.82)' }}
+                >
+                  <Bot className="h-4 w-4 text-[#e6c477]" />
+                  {isVi ? '2 Người' : '2 Players'}
+                </button>
+              </div>
             </div>
 
             {/* Quiet inline AI difficulty, theme & language row */}
-            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-xs text-[#e5d2b3]">
+            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1.5 text-xs text-[#e5d2b3] short:gap-x-2 short:gap-y-1">
               <div className="flex items-center gap-1 rounded-lg p-0.5" style={{ backgroundColor: 'rgba(32, 16, 10, 0.72)' }}>
                 {(['easy', 'medium', 'hard'] as AiDifficulty[]).map((d) => (
                   <button
@@ -1357,7 +1359,7 @@ export default function App() {
 
             {/* Single flat control hint line */}
             <p
-              className="mt-1 rounded-md px-3 py-1 text-center text-[11px] font-medium text-[#efe0c4]"
+              className="mt-1 rounded-md px-3 py-1 text-center text-[11px] font-medium text-[#efe0c4] short:mt-0 short:px-2.5 short:py-0.5 short:text-[10px]"
               style={{
                 backgroundColor: 'rgba(26, 13, 8, 0.56)',
                 textShadow: '0 1px 3px rgba(0,0,0,0.85)',
@@ -1373,12 +1375,12 @@ export default function App() {
 
       {/* ACTIVE PLAYING HUD (Low-occlusion perimeter clusters, zero backdrop-filter!) */}
       {screen === 'playing' && (
-        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-4">
+        <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-4 short:p-2">
           {/* Top Perimeter Score Strip */}
           <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-2">
             {/* Opponent / Player 1 side */}
             <div
-              className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2 shadow-lg transition-colors ${
+              className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2 shadow-lg transition-colors short:px-2.5 short:py-1 ${
                 gameState.turn !== viewerSeat
                   ? 'border-[#ffe082] text-[#fff6e0]'
                   : 'border-[#d6a64c]/30 text-[#d8c3a2]'
@@ -1397,7 +1399,7 @@ export default function App() {
                 </div>
               </div>
               <div
-                className="text-2xl font-bold leading-none tabular-nums text-[#ffe399] sm:text-3xl"
+                className="text-2xl font-bold leading-none tabular-nums text-[#ffe399] sm:text-3xl short:text-xl"
                 data-testid="score-opponent"
               >
                 {gameState.scores[viewerSeat === 0 ? 1 : 0]}
@@ -1406,7 +1408,7 @@ export default function App() {
 
             {/* Center Turn / Timer Badge */}
             <div
-              className="flex shrink-0 flex-col items-center justify-center rounded-xl border border-[#e6b85c]/45 px-3 py-1.5 text-center shadow-lg"
+              className="flex shrink-0 flex-col items-center justify-center rounded-xl border border-[#e6b85c]/45 px-3 py-1.5 text-center shadow-lg short:px-2.5 short:py-1"
               style={{ backgroundColor: 'rgba(42, 20, 13, 0.9)' }}
             >
               <div className="whitespace-nowrap text-[11px] font-semibold text-[#f5d380]">
@@ -1458,7 +1460,7 @@ export default function App() {
 
             {/* My side */}
             <div
-              className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2 shadow-lg transition-colors ${
+              className={`flex min-w-0 flex-1 items-center justify-between gap-2 rounded-xl border px-3 py-2 shadow-lg transition-colors short:px-2.5 short:py-1 ${
                 gameState.turn === viewerSeat
                   ? 'border-[#ffe082] text-[#fff6e0]'
                   : 'border-[#d6a64c]/30 text-[#d8c3a2]'
@@ -1466,7 +1468,7 @@ export default function App() {
               style={{ backgroundColor: 'rgba(36, 18, 12, 0.88)' }}
             >
               <div
-                className="text-2xl font-bold leading-none tabular-nums text-[#ffe399] sm:text-3xl"
+                className="text-2xl font-bold leading-none tabular-nums text-[#ffe399] sm:text-3xl short:text-xl"
                 data-testid="score-player"
               >
                 {gameState.scores[viewerSeat]}
@@ -1486,10 +1488,10 @@ export default function App() {
           </div>
 
           {/* Bottom Controls Area: Direction Picker + Unified Collapsible Dock */}
-          <div className="flex flex-col items-center gap-2.5">
+          <div className="flex flex-col items-center gap-2.5 short:gap-1.5">
             {/* Tactile Direction Selector when a pit is selected */}
             {selectedPit !== null && isMyTurn && (
-              <div className="pointer-events-auto flex items-center gap-3">
+              <div className="pointer-events-auto flex items-center gap-3 short:gap-2">
                 <button
                   type="button"
                   onMouseEnter={() => setPreviewSide('left')}
@@ -1498,13 +1500,13 @@ export default function App() {
                     const dir = screenHorizontalToDir('left', viewerSeat, selectedPit);
                     commitMoveTracked(selectedPit, dir);
                   }}
-                  className={`flex min-h-[48px] items-center gap-2 rounded-xl border px-5 text-sm font-bold text-[#23100a] shadow-xl transition-colors ${
+                  className={`flex min-h-[48px] items-center gap-2 rounded-xl border px-5 text-sm font-bold text-[#23100a] shadow-xl transition-colors short:min-h-[38px] short:px-4 short:text-xs ${
                     hintSide === 'left'
                       ? 'border-[#7ceec3] bg-[#eab855] ring-2 ring-[#7ceec3]/70'
                       : 'border-[#ffe299]/65 bg-[#d9a23e] hover:bg-[#eab855]'
                   }`}
                 >
-                  <ArrowLeft className="h-5 w-5" />
+                  <ArrowLeft className="h-5 w-5 short:h-4 short:w-4" />
                   <span>{isVi ? 'Rải Trái' : 'Left'}</span>
                   {leftPreview && leftPreview.estimatedCapture > 0 ? (
                     <span className="rounded-md bg-[#4a180d] px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-[#ffe38a]">
@@ -1531,7 +1533,7 @@ export default function App() {
                     const dir = screenHorizontalToDir('right', viewerSeat, selectedPit);
                     commitMoveTracked(selectedPit, dir);
                   }}
-                  className={`flex min-h-[48px] items-center gap-2 rounded-xl border px-5 text-sm font-bold text-[#23100a] shadow-xl transition-colors ${
+                  className={`flex min-h-[48px] items-center gap-2 rounded-xl border px-5 text-sm font-bold text-[#23100a] shadow-xl transition-colors short:min-h-[38px] short:px-4 short:text-xs ${
                     hintSide === 'right'
                       ? 'border-[#7ceec3] bg-[#eab855] ring-2 ring-[#7ceec3]/70'
                       : 'border-[#ffe299]/65 bg-[#d9a23e] hover:bg-[#eab855]'
@@ -1625,7 +1627,7 @@ export default function App() {
 
               {dockOpen && (
                 <div
-                  className="flex max-w-[94vw] items-center gap-1 rounded-2xl border border-[#e6b85c]/40 px-2 py-1.5 shadow-2xl"
+                  className="flex max-w-[94vw] items-center gap-1 rounded-2xl border border-[#e6b85c]/40 px-2 py-1.5 shadow-2xl short:py-1"
                   style={{ backgroundColor: 'rgba(34, 17, 11, 0.92)' }}
                 >
                   <button
@@ -1634,7 +1636,7 @@ export default function App() {
                     onClick={handleHint}
                     tabIndex={-1}
                     aria-label={isVi ? 'Gợi ý nước đi' : 'Hint'}
-                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10 disabled:opacity-35"
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10 disabled:opacity-35 short:min-h-[36px] short:px-2.5"
                   >
                     <Lightbulb className="h-4 w-4 text-[#7ceec3]" />
                     <span className="hidden sm:inline">{isVi ? 'Gợi ý' : 'Hint'}</span>
@@ -1648,7 +1650,7 @@ export default function App() {
                     }}
                     tabIndex={-1}
                     aria-label={isVi ? 'Gửi cảm xúc' : 'Reactions'}
-                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10"
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10 short:min-h-[36px] short:px-2.5"
                   >
                     <Smile className="h-4 w-4 text-[#f5cf70]" />
                     <span className="hidden sm:inline">{isVi ? 'Cảm xúc' : 'Emote'}</span>
@@ -1659,7 +1661,7 @@ export default function App() {
                     onClick={() => setCameraPreset((p) => (p === 'classic' ? 'top' : 'classic'))}
                     tabIndex={-1}
                     aria-label={isVi ? 'Đổi góc nhìn camera' : 'Toggle camera view'}
-                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10"
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10 short:min-h-[36px] short:px-2.5"
                   >
                     <Eye className="h-4 w-4 text-[#e8c67e]" />
                     <span className="hidden sm:inline">
@@ -1675,7 +1677,7 @@ export default function App() {
                     }}
                     tabIndex={-1}
                     aria-label={isVi ? 'Đổi giao diện bàn cờ' : 'Change board theme'}
-                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10"
+                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10 short:min-h-[36px] short:px-2.5"
                   >
                     <Palette className="h-4 w-4 text-[#e6b85c]" />
                     <span className="hidden sm:inline">{isVi ? 'Bàn cờ' : 'Theme'}</span>
@@ -1686,7 +1688,7 @@ export default function App() {
                     onClick={handleToggleAmbient}
                     tabIndex={-1}
                     aria-label={isVi ? 'Bật/tắt nhạc nền ngũ cung' : 'Toggle ambient music'}
-                    className={`flex min-h-[42px] items-center justify-center rounded-xl px-2.5 text-xs hover:bg-white/10 ${
+                    className={`flex min-h-[42px] items-center justify-center rounded-xl px-2.5 text-xs hover:bg-white/10 short:min-h-[36px] ${
                       ambientOn && !muted ? 'text-[#f5d07a]' : 'text-[#8e785e]'
                     }`}
                   >
@@ -1698,7 +1700,7 @@ export default function App() {
                     onClick={handleToggleMute}
                     tabIndex={-1}
                     aria-label={muted ? (isVi ? 'Bật âm thanh' : 'Unmute') : (isVi ? 'Tắt âm thanh' : 'Mute')}
-                    className="flex min-h-[42px] items-center justify-center rounded-xl px-2.5 text-[#f2dfbe] hover:bg-white/10"
+                    className="flex min-h-[42px] items-center justify-center rounded-xl px-2.5 text-[#f2dfbe] hover:bg-white/10 short:min-h-[36px]"
                   >
                     {muted ? <VolumeX className="h-4 w-4 text-[#e07a64]" /> : <Volume2 className="h-4 w-4" />}
                   </button>
@@ -1712,7 +1714,7 @@ export default function App() {
                     }}
                     tabIndex={-1}
                     aria-label={isVi ? 'Luật chơi' : 'Rules'}
-                    className="flex min-h-[42px] items-center justify-center rounded-xl px-2.5 text-[#f2dfbe] hover:bg-white/10"
+                    className="flex min-h-[42px] items-center justify-center rounded-xl px-2.5 text-[#f2dfbe] hover:bg-white/10 short:min-h-[36px]"
                   >
                     <HelpCircle className="h-4 w-4 text-[#7ceec3]" />
                   </button>
@@ -1725,7 +1727,7 @@ export default function App() {
                     }}
                     tabIndex={-1}
                     aria-label={isVi ? 'Tạm dừng' : 'Pause'}
-                    className="flex min-h-[42px] items-center justify-center rounded-xl px-2.5 text-[#f2dfbe] hover:bg-white/10"
+                    className="flex min-h-[42px] items-center justify-center rounded-xl px-2.5 text-[#f2dfbe] hover:bg-white/10 short:min-h-[36px]"
                   >
                     <Pause className="h-4 w-4" />
                   </button>

@@ -54,24 +54,24 @@ export function StatusModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center p-4 short:p-2"
       style={{ backgroundColor: 'rgba(16, 8, 5, 0.72)' }}
       role="dialog"
       aria-modal="true"
       aria-label={heading}
     >
       <div
-        className="anim-modal w-full max-w-sm rounded-2xl border border-[#e6b85c]/50 p-6 text-center text-[#f7eedc] shadow-[0_24px_60px_rgba(0,0,0,0.7)]"
+        className="anim-modal max-h-[94dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-[#e6b85c]/50 p-6 text-center text-[#f7eedc] shadow-[0_24px_60px_rgba(0,0,0,0.7)] short:max-w-lg short:p-4"
         style={{ backgroundColor: 'rgba(42, 21, 14, 0.96)' }}
       >
         {kind === 'gameover' && (
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[#e6b85c]/45 bg-[#2a140d]">
-            <QuanStoneIcon className="h-7 w-7" />
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[#e6b85c]/45 bg-[#2a140d] short:mb-1.5 short:h-9 short:w-9">
+            <QuanStoneIcon className="h-7 w-7 short:h-5 short:w-5" />
           </div>
         )}
 
         <h2
-          className="text-3xl font-bold tracking-tight text-[#f6d584]"
+          className="text-3xl font-bold tracking-tight text-[#f6d584] short:text-xl"
           style={{ fontFamily: 'var(--font-display)' }}
         >
           {heading}
@@ -79,44 +79,46 @@ export function StatusModal({
 
         {kind === 'gameover' && (
           <>
-            <div className="mt-5 grid grid-cols-2 gap-3 rounded-xl border border-[#d6a64c]/25 bg-[#23110b] p-4">
-              <div>
-                <div className="truncate text-xs text-[#cbb592]">{names[viewerSeat]}</div>
-                <div className="mt-1 text-3xl font-bold tabular-nums text-[#ffe294]">
-                  {Math.round(myScore)}
+            <div className="mt-5 space-y-3 short:mt-2.5 short:grid short:grid-cols-2 short:items-stretch short:gap-2.5 short:space-y-0">
+              <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#d6a64c]/25 bg-[#23110b] p-4 short:items-center short:p-2.5">
+                <div>
+                  <div className="truncate text-xs text-[#cbb592] short:text-[11px]">{names[viewerSeat]}</div>
+                  <div className="mt-1 text-3xl font-bold tabular-nums text-[#ffe294] short:mt-0.5 short:text-2xl">
+                    {Math.round(myScore)}
+                  </div>
+                </div>
+                <div className="border-l border-[#d6a64c]/20">
+                  <div className="truncate text-xs text-[#cbb592] short:text-[11px]">{names[oppSeat]}</div>
+                  <div className="mt-1 text-3xl font-bold tabular-nums text-[#e6d5b8] short:mt-0.5 short:text-2xl">
+                    {Math.round(oppScore)}
+                  </div>
                 </div>
               </div>
-              <div className="border-l border-[#d6a64c]/20">
-                <div className="truncate text-xs text-[#cbb592]">{names[oppSeat]}</div>
-                <div className="mt-1 text-3xl font-bold tabular-nums text-[#e6d5b8]">
-                  {Math.round(oppScore)}
-                </div>
-              </div>
-            </div>
 
-            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-lg bg-[#2b150e] py-2 px-1">
-                <div className="text-[11px] text-[#bfa782]">{isVi ? 'Ăn Quan' : 'Quan'}</div>
-                <div className="text-lg font-bold tabular-nums text-[#f5d07a]">
-                  {myStats.quanCaptured}
+              <div className="grid grid-cols-3 gap-2 text-center short:items-stretch">
+                <div className="rounded-lg bg-[#2b150e] px-1 py-2 short:flex short:flex-col short:justify-center short:py-1.5">
+                  <div className="text-[11px] text-[#bfa782] short:text-[10px]">{isVi ? 'Ăn Quan' : 'Quan'}</div>
+                  <div className="text-lg font-bold tabular-nums text-[#f5d07a] short:text-base">
+                    {myStats.quanCaptured}
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-lg bg-[#2b150e] py-2 px-1">
-                <div className="text-[11px] text-[#bfa782]">{isVi ? 'Liên hoàn' : 'Best Chain'}</div>
-                <div className="text-lg font-bold tabular-nums text-[#f5d07a]">
-                  {Math.max(0, myStats.bestCombo)}
+                <div className="rounded-lg bg-[#2b150e] px-1 py-2 short:flex short:flex-col short:justify-center short:py-1.5">
+                  <div className="text-[11px] text-[#bfa782] short:text-[10px]">{isVi ? 'Liên hoàn' : 'Best Chain'}</div>
+                  <div className="text-lg font-bold tabular-nums text-[#f5d07a] short:text-base">
+                    {Math.max(0, myStats.bestCombo)}
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-lg bg-[#2b150e] py-2 px-1">
-                <div className="text-[11px] text-[#bfa782]">{isVi ? 'Lượt đi' : 'Moves'}</div>
-                <div className="text-lg font-bold tabular-nums text-[#f5d07a]">
-                  {myStats.movesPlayed}
+                <div className="rounded-lg bg-[#2b150e] px-1 py-2 short:flex short:flex-col short:justify-center short:py-1.5">
+                  <div className="text-[11px] text-[#bfa782] short:text-[10px]">{isVi ? 'Lượt đi' : 'Moves'}</div>
+                  <div className="text-lg font-bold tabular-nums text-[#f5d07a] short:text-base">
+                    {myStats.movesPlayed}
+                  </div>
                 </div>
               </div>
             </div>
 
             {(state.stats[0].reseeds > 0 || state.stats[1].reseeds > 0) && (
-              <p className="mt-3 rounded-lg border border-[#6cf2c2]/25 bg-[#1b2e26] px-3 py-1.5 text-[11px] text-[#a5edd1]">
+              <p className="mt-3 rounded-lg border border-[#6cf2c2]/25 bg-[#1b2e26] px-3 py-1.5 text-[11px] text-[#a5edd1] short:mt-2 short:py-1 short:text-[10px]">
                 {isVi
                   ? `Rải quân (+5): ${names[viewerSeat]} ${myStats.reseeds} lần · ${names[oppSeat]} ${state.stats[oppSeat].reseeds} lần (đã tính đủ 70 điểm).`
                   : `Re-seeds: ${names[viewerSeat]} ${myStats.reseeds} · ${names[oppSeat]} ${state.stats[oppSeat].reseeds} (all 70 pts settled).`}
@@ -124,19 +126,19 @@ export function StatusModal({
             )}
 
             {mode === 'online' && opponentWantsRematch && !rematchVoted && (
-              <p className="mt-3 text-xs font-medium text-[#7fe6bc]">
+              <p className="mt-3 text-xs font-medium text-[#7fe6bc] short:mt-2 short:text-[11px]">
                 {isVi ? 'Đối thủ muốn đấu lại!' : 'Opponent wants a rematch!'}
               </p>
             )}
           </>
         )}
 
-        <div className="mt-6 flex flex-col gap-2.5">
+        <div className="mt-6 flex flex-col gap-2.5 short:mt-3 short:flex-row short:gap-2">
           {kind === 'paused' && onResume && (
             <button
               type="button"
               onClick={onResume}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#d9a23e] px-5 text-sm font-semibold text-[#23100a] transition-colors hover:bg-[#e8b654]"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#d9a23e] px-5 text-sm font-semibold text-[#23100a] transition-colors hover:bg-[#e8b654] short:min-h-[40px] short:flex-1 short:px-3 short:text-xs"
             >
               <Play className="h-4 w-4" />
               {isVi ? 'Tiếp tục' : 'Resume'}
@@ -148,7 +150,7 @@ export function StatusModal({
             data-start="true"
             onClick={onRestart}
             disabled={kind === 'gameover' && mode === 'online' && rematchVoted}
-            className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold transition-colors ${
+            className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold transition-colors short:min-h-[40px] short:flex-1 short:px-3 short:text-xs ${
               kind === 'gameover'
                 ? 'bg-[#d9a23e] text-[#23100a] hover:bg-[#e8b654] disabled:opacity-60'
                 : 'border border-[#e6b85c]/45 bg-[#3a1d13] text-[#f7e7c8] hover:bg-[#4e271a]'
@@ -171,7 +173,7 @@ export function StatusModal({
           <button
             type="button"
             onClick={onHome}
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#d6a64c]/30 px-5 text-sm font-medium text-[#e4d2b4] transition-colors hover:bg-white/10"
+            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#d6a64c]/30 px-5 text-sm font-medium text-[#e4d2b4] transition-colors hover:bg-white/10 short:min-h-[40px] short:flex-1 short:px-3 short:text-xs"
           >
             <Home className="h-4 w-4" />
             {isVi ? 'Về màn chính' : 'Title Screen'}
