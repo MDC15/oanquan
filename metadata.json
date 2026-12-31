@@ -1,0 +1,6 @@
+{
+  "name": "Ô Ăn Quan 3D",
+  "description": "Real-time multiplayer 3D Vietnamese Ô Ăn Quan board game with smooth sowing animations, procedural audio, VFX, AI opponent, and handcrafted courtyard themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
