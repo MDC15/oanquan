@@ -304,6 +304,9 @@ export default function App() {
         setWaitingQueue(false);
       }
 
+      pendingLocalStateRef.current = null;
+      pendingOnlineMoveRef.current = null;
+
       const fresh = createInitialGameState(stateRef.current.rules, startingPlayer);
       setMode(nextMode);
       if (difficulty) setAiDifficulty(difficulty);
@@ -328,10 +331,11 @@ export default function App() {
 
       (document.activeElement as HTMLElement | null)?.blur?.();
 
+      engineRef.current?.clearPreviewArc();
       engineRef.current?.setViewerSeat(0);
       engineRef.current?.setOpponentHover(null);
       engineRef.current?.syncState(fresh);
-      engineRef.current?.setScreenMode('playing');
+      engineRef.current?.setScreenMode('playing', true);
       audioRef.current?.playTurnStart(startingPlayer === 0 || nextMode === 'local');
 
       if (nextMode === 'ai' && startingPlayer === 1) {
@@ -732,7 +736,11 @@ export default function App() {
   // Keep engine screen mode, camera preset, and highlights synchronized
   useEffect(() => {
     engineRef.current?.setScreenMode(screen, screen === 'playing');
-  }, [screen]);
+    if (screen === 'playing') {
+      refreshBadgeText(stateRef.current.gameState);
+      engineRef.current?.refreshBadgePositions();
+    }
+  }, [screen, refreshBadgeText]);
 
   useEffect(() => {
     engineRef.current?.setCameraPreset(cameraPreset);
@@ -1115,10 +1123,13 @@ export default function App() {
       window.clearTimeout(aiTimerRef.current);
       aiTimerRef.current = null;
     }
-    if (mode === 'online') {
+    pendingLocalStateRef.current = null;
+    pendingOnlineMoveRef.current = null;
+    if (mode === 'online' || stateRef.current.activeRoom !== null) {
       netRef.current?.send({ type: 'room:leave' });
       setActiveRoom(null);
     }
+    setWaitingQueue(false);
     setLobbyOpen(false);
     setRulesOpen(false);
     setRpsOpen(false);

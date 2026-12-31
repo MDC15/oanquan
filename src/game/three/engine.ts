@@ -207,7 +207,7 @@ export class OAnQuanEngine {
       this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
     );
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -524,9 +524,32 @@ export class OAnQuanEngine {
   setScreenMode(mode: 'title' | 'playing' | 'paused' | 'gameover', instant = false): void {
     this.screenMode = mode;
     this.updateCameraTargets(instant);
-    if (mode !== 'playing') {
+    if (mode === 'playing') {
+      this.badgeUpdateAccum = 1;
+    } else {
       this.clearPreviewArc();
     }
+  }
+
+  /** Immediately project and push pit badge anchor coordinates */
+  refreshBadgePositions(): void {
+    if (!this.callbacks.onPitBadgeRefsUpdate) return;
+    this.camera.updateMatrixWorld();
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    const coords = Array.from({ length: 12 }, (_, idx) => {
+      const anchor = getPitBadgeAnchor(idx);
+      _v3b.copy(anchor).project(this.camera);
+      const rawX = ((_v3b.x + 1) / 2) * w;
+      const rawY = ((-_v3b.y + 1) / 2) * h;
+      return {
+        x: Math.max(28, Math.min(w - 28, rawX)),
+        y: Math.max(24, Math.min(h - 24, rawY)),
+        visible: _v3b.z >= -1 && _v3b.z <= 1,
+      };
+    });
+    this.callbacks.onPitBadgeRefsUpdate(coords);
+    this.badgeUpdateAccum = 0;
   }
 
   setCameraPreset(preset: CameraPreset): void {
@@ -1322,21 +1345,7 @@ export class OAnQuanEngine {
     // 8. Project pit count badge anchors at ~20Hz
     this.badgeUpdateAccum += dt;
     if (this.callbacks.onPitBadgeRefsUpdate && this.badgeUpdateAccum >= 0.04) {
-      this.badgeUpdateAccum = 0;
-      const coords = Array.from({ length: 12 }, (_, idx) => {
-        const anchor = getPitBadgeAnchor(idx);
-        _v3b.copy(anchor).project(this.camera);
-        const w = this.container.clientWidth || window.innerWidth;
-        const h = this.container.clientHeight || window.innerHeight;
-        const rawX = ((_v3b.x + 1) / 2) * w;
-        const rawY = ((-_v3b.y + 1) / 2) * h;
-        return {
-          x: Math.max(28, Math.min(w - 28, rawX)),
-          y: Math.max(24, Math.min(h - 24, rawY)),
-          visible: _v3b.z >= -1 && _v3b.z <= 1,
-        };
-      });
-      this.callbacks.onPitBadgeRefsUpdate(coords);
+      this.refreshBadgePositions();
     }
 
     // Render frame
