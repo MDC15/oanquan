@@ -20,6 +20,7 @@ import {
 } from '../game/rps';
 import type {
   OnlinePlayerInfo,
+  PublicRoomSummary,
   RoomSnapshot,
   ServerToClientMessage,
 } from '../game/netTypes';
@@ -41,6 +42,7 @@ interface InternalRpsState {
 export interface RoomRecord {
   code: string;
   status: 'waiting' | 'rps' | 'playing' | 'gameover';
+  isPrivate: boolean;
   players: [PlayerSlot | null, PlayerSlot | null];
   state: ReturnType<typeof createInitialGameState>;
   rps: InternalRpsState | null;
@@ -92,6 +94,7 @@ function randomToken(): string {
 export class RoomManager {
   private rooms = new Map<string, RoomRecord>();
   private tokenToRoom = new Map<string, { code: string; seat: PlayerId }>();
+  private lastReactionAt = new Map<string, number>();
   private quickQueue: Array<{ token: string; name: string; rules?: Partial<RuleOptions> }> = [];
   private nowFn: () => number;
   private turnDurationMs: number;
@@ -111,6 +114,22 @@ export class RoomManager {
 
   getQueueLength(): number {
     return this.quickQueue.length;
+  }
+
+  getOpenRooms(): PublicRoomSummary[] {
+    const list: PublicRoomSummary[] = [];
+    for (const record of this.rooms.values()) {
+      if (record.status !== 'waiting' || record.isPrivate) continue;
+      const host = record.players[0] ?? record.players[1];
+      if (!host || !host.connected) continue;
+      list.push({
+        code: record.code,
+        hostName: host.name,
+        allowQuanNon: record.state.rules.allowQuanNon,
+        createdAt: record.createdAt,
+      });
+    }
+    return list.sort((a, b) => b.createdAt - a.createdAt).slice(0, 12);
   }
 
   private rpsToSnapshot(rps: InternalRpsState | null): RpsSnapshot | null {
@@ -175,6 +194,7 @@ export class RoomManager {
     return {
       code: room.code,
       status: room.status,
+      isPrivate: room.isPrivate,
       players,
       state: room.state,
       rps: this.rpsToSnapshot(room.rps),
@@ -188,6 +208,7 @@ export class RoomManager {
     name: string,
     rules?: Partial<RuleOptions>,
     explicitToken?: string,
+    isPrivate = false,
   ): { room: RoomSnapshot; seat: PlayerId; token: string } {
     const now = this.nowFn();
     const token = explicitToken ?? randomToken();
@@ -206,6 +227,7 @@ export class RoomManager {
     const record: RoomRecord = {
       code,
       status: 'waiting',
+      isPrivate,
       players: [player, null],
       state: createInitialGameState(rules, 0),
       rps: null,
@@ -317,7 +339,7 @@ export class RoomManager {
 
     if (this.quickQueue.length > 0) {
       const opponent = this.quickQueue.shift()!;
-      const created = this.createRoom(opponent.name, opponent.rules ?? rules, opponent.token);
+      const created = this.createRoom(opponent.name, opponent.rules ?? rules, opponent.token, true);
       const joined = this.joinRoom(created.room.code, name);
       if (joined.ok) {
         // Bind the joining player's external token cleanly
@@ -446,6 +468,45 @@ export class RoomManager {
     return VALID_REACTION_IDS.has(reactionId);
   }
 
+  canSendReaction(token: string): boolean {
+    const now = this.nowFn();
+    const prev = this.lastReactionAt.get(token) ?? 0;
+    if (now - prev < 750) return false;
+    this.lastReactionAt.set(token, now);
+    return true;
+  }
+
+  forfeit(
+    token: string,
+  ): { ok: true; room: RoomSnapshot; forfeiterName: string } | { ok: false; code: string; message: string } {
+    const ref = this.tokenToRoom.get(token);
+    if (!ref) return { ok: false, code: 'NOT_IN_ROOM', message: 'Bạn chưa vào phòng.' };
+    const record = this.rooms.get(ref.code);
+    if (!record) return { ok: false, code: 'ROOM_NOT_FOUND', message: 'Phòng không tồn tại.' };
+    if (record.status !== 'playing' && record.status !== 'rps') {
+      return { ok: false, code: 'GAME_NOT_ACTIVE', message: 'Ván đấu chưa bắt đầu hoặc đã kết thúc.' };
+    }
+
+    const oppSeat: PlayerId = ref.seat === 0 ? 1 : 0;
+    const forfeiterName = record.players[ref.seat]?.name ?? 'Người chơi';
+    const now = this.nowFn();
+    record.rps = null;
+    record.status = 'gameover';
+    record.turnDeadlineMs = null;
+    record.state = {
+      ...record.state,
+      phase: 'gameover',
+      winner: oppSeat,
+      winReason: 'forfeit',
+    };
+    record.lastMoveSeq += 1;
+    record.updatedAt = now;
+    if (record.players[0]) record.players[0].wantsRematch = false;
+    if (record.players[1]) record.players[1].wantsRematch = false;
+
+    return { ok: true, room: this.toSnapshot(record), forfeiterName };
+  }
+
   voteRematch(
     token: string,
   ): { ok: true; room: RoomSnapshot; restarted: boolean } | { ok: false; code: string; message: string } {
@@ -453,6 +514,12 @@ export class RoomManager {
     if (!ref) return { ok: false, code: 'NOT_IN_ROOM', message: 'Bạn chưa vào phòng.' };
     const record = this.rooms.get(ref.code);
     if (!record) return { ok: false, code: 'ROOM_NOT_FOUND', message: 'Phòng không tồn tại.' };
+    if (record.status !== 'gameover') {
+      return { ok: false, code: 'GAME_NOT_OVER', message: 'Ván đấu chưa kết thúc.' };
+    }
+    if (!record.players[0] || !record.players[1]) {
+      return { ok: false, code: 'OPPONENT_LEFT', message: 'Đối thủ đã rời phòng.' };
+    }
 
     const slot = record.players[ref.seat];
     if (!slot) return { ok: false, code: 'NOT_IN_ROOM', message: 'Người chơi không tồn tại.' };
@@ -461,17 +528,14 @@ export class RoomManager {
     record.updatedAt = this.nowFn();
 
     const bothReady =
-      record.players[0] !== null &&
-      record.players[1] !== null &&
-      record.players[0].wantsRematch &&
-      record.players[1].wantsRematch;
+      record.players[0].wantsRematch && record.players[1].wantsRematch;
 
     if (bothReady) {
       const now = this.nowFn();
       record.state = createInitialGameState(record.state.rules, 0);
       record.lastMoveSeq += 1;
-      record.players[0]!.wantsRematch = false;
-      record.players[1]!.wantsRematch = false;
+      record.players[0].wantsRematch = false;
+      record.players[1].wantsRematch = false;
       this.startRps(record, now);
     }
 
@@ -493,8 +557,16 @@ export class RoomManager {
     return this.toSnapshot(record);
   }
 
-  leaveRoom(token: string): { code: string; room: RoomSnapshot | null } | null {
+  leaveRoom(
+    token: string,
+  ): {
+    code: string;
+    room: RoomSnapshot | null;
+    leftName: string;
+    reason: 'leave' | 'forfeit';
+  } | null {
     this.removeFromQueue(token);
+    this.lastReactionAt.delete(token);
     const ref = this.tokenToRoom.get(token);
     if (!ref) return null;
     this.tokenToRoom.delete(token);
@@ -502,18 +574,42 @@ export class RoomManager {
     const record = this.rooms.get(ref.code);
     if (!record) return null;
 
+    const leaving = record.players[ref.seat];
+    const leftName = leaving?.name ?? 'Đối thủ';
     record.players[ref.seat] = null;
-    const remaining = record.players.some((p) => p !== null);
-    if (!remaining) {
+    const oppSeat: PlayerId = ref.seat === 0 ? 1 : 0;
+    const remainingSlot = record.players[oppSeat];
+    if (!remainingSlot) {
       this.rooms.delete(ref.code);
-      return { code: ref.code, room: null };
+      return { code: ref.code, room: null, leftName, reason: 'leave' };
     }
 
-    record.status = 'waiting';
-    record.rps = null;
-    record.turnDeadlineMs = null;
-    record.updatedAt = this.nowFn();
-    return { code: ref.code, room: this.toSnapshot(record) };
+    const now = this.nowFn();
+    let reason: 'leave' | 'forfeit' = 'leave';
+    if (record.status === 'playing') {
+      record.status = 'gameover';
+      record.rps = null;
+      record.turnDeadlineMs = null;
+      record.state = {
+        ...record.state,
+        phase: 'gameover',
+        winner: oppSeat,
+        winReason: 'forfeit',
+      };
+      record.lastMoveSeq += 1;
+      remainingSlot.wantsRematch = false;
+      reason = 'forfeit';
+    } else if (record.status === 'gameover') {
+      // Keep final score screen intact for the remaining player
+      remainingSlot.wantsRematch = false;
+    } else {
+      record.status = 'waiting';
+      record.rps = null;
+      record.turnDeadlineMs = null;
+    }
+
+    record.updatedAt = now;
+    return { code: ref.code, room: this.toSnapshot(record), leftName, reason };
   }
 
   /**
@@ -588,13 +684,57 @@ export class RoomManager {
         }
       }
 
+      // Award disconnect victory if one player vanished longer than grace window while the other is still here
+      if (record.status === 'playing' || record.status === 'rps') {
+        const p0 = record.players[0];
+        const p1 = record.players[1];
+        const p0Expired =
+          p0 && !p0.connected && p0.disconnectedAt !== null && now - p0.disconnectedAt > RECONNECT_GRACE_MS;
+        const p1Expired =
+          p1 && !p1.connected && p1.disconnectedAt !== null && now - p1.disconnectedAt > RECONNECT_GRACE_MS;
+        if (p0Expired && p1 && p1.connected) {
+          record.status = 'gameover';
+          record.rps = null;
+          record.turnDeadlineMs = null;
+          record.state = { ...record.state, phase: 'gameover', winner: 1, winReason: 'disconnect' };
+          record.lastMoveSeq += 1;
+          record.updatedAt = now;
+          events.push({
+            targetRoom: code,
+            message: { type: 'room:updated', room: this.toSnapshot(record) },
+          });
+          events.push({
+            targetRoom: code,
+            message: { type: 'opponent:left', name: p0.name, reason: 'disconnect' },
+          });
+        } else if (p1Expired && p0 && p0.connected) {
+          record.status = 'gameover';
+          record.rps = null;
+          record.turnDeadlineMs = null;
+          record.state = { ...record.state, phase: 'gameover', winner: 0, winReason: 'disconnect' };
+          record.lastMoveSeq += 1;
+          record.updatedAt = now;
+          events.push({
+            targetRoom: code,
+            message: { type: 'room:updated', room: this.toSnapshot(record) },
+          });
+          events.push({
+            targetRoom: code,
+            message: { type: 'opponent:left', name: p1.name, reason: 'disconnect' },
+          });
+        }
+      }
+
       // Sweep rooms where all players have been disconnected longer than grace window
       const allGone = record.players.every(
         (p) => p === null || (!p.connected && p.disconnectedAt !== null && now - p.disconnectedAt > RECONNECT_GRACE_MS),
       );
       if (allGone || now - record.updatedAt > 1000 * 60 * 60) {
         for (const p of record.players) {
-          if (p) this.tokenToRoom.delete(p.token);
+          if (p) {
+            this.tokenToRoom.delete(p.token);
+            this.lastReactionAt.delete(p.token);
+          }
         }
         this.rooms.delete(code);
       }

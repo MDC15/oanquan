@@ -16,9 +16,17 @@ export interface OnlinePlayerInfo {
   wantsRematch: boolean;
 }
 
+export interface PublicRoomSummary {
+  code: string;
+  hostName: string;
+  allowQuanNon: boolean;
+  createdAt: number;
+}
+
 export interface RoomSnapshot {
   code: string;
   status: 'waiting' | 'rps' | 'playing' | 'gameover';
+  isPrivate: boolean;
   players: OnlinePlayerInfo[];
   state: GameState;
   rps: RpsSnapshot | null;
@@ -28,10 +36,13 @@ export interface RoomSnapshot {
 }
 
 export type ClientToServerMessage =
-  | { type: 'room:create'; name: string; rules?: Partial<RuleOptions> }
+  | { type: 'room:create'; name: string; rules?: Partial<RuleOptions>; isPrivate?: boolean }
   | { type: 'room:join'; code: string; name: string; token?: string }
   | { type: 'room:quickmatch'; name: string; rules?: Partial<RuleOptions> }
   | { type: 'room:leave' }
+  | { type: 'room:forfeit' }
+  | { type: 'rooms:subscribe' }
+  | { type: 'rooms:unsubscribe' }
   | { type: 'rps:pick'; choice: RpsChoice }
   | { type: 'move:submit'; pitIndex: number; dir: MoveDirection; clientMoveSeq?: number }
   | { type: 'pit:hover'; pitIndex: number | null; dir?: MoveDirection | null }
@@ -43,9 +54,11 @@ export type ServerToClientMessage =
   | { type: 'error'; code: string; message: string }
   | { type: 'queue:waiting'; position: number }
   | { type: 'queue:cancelled' }
-  | { type: 'room:joined'; room: RoomSnapshot; seat: PlayerId; token: string }
+  | { type: 'rooms:updated'; rooms: PublicRoomSummary[]; queueCount: number }
+  | { type: 'room:joined'; room: RoomSnapshot; seat: PlayerId; token: string; isReconnect?: boolean }
   | { type: 'room:updated'; room: RoomSnapshot }
   | { type: 'room:left' }
+  | { type: 'opponent:left'; name: string; reason: 'leave' | 'forfeit' | 'disconnect' }
   | { type: 'rps:updated'; room: RoomSnapshot }
   | {
       type: 'move:applied';

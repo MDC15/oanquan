@@ -17,12 +17,14 @@ async function startServer() {
   const roomManager = new RoomManager();
   const socketsByToken = new Map<string, WebSocket>();
   const tokenBySocket = new WeakMap<WebSocket, string>();
+  const lobbySubscribers = new Set<WebSocket>();
 
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       rooms: roomManager.getRoomCount(),
       queue: roomManager.getQueueLength(),
+      openRooms: roomManager.getOpenRooms().length,
     });
   });
 
@@ -40,6 +42,17 @@ async function startServer() {
     for (const tok of tokens) {
       if (excludeToken && tok === excludeToken) continue;
       send(socketsByToken.get(tok), msg);
+    }
+  }
+
+  function broadcastOpenRooms() {
+    const payload: ServerToClientMessage = {
+      type: 'rooms:updated',
+      rooms: roomManager.getOpenRooms(),
+      queueCount: roomManager.getQueueLength(),
+    };
+    for (const ws of lobbySubscribers) {
+      send(ws, payload);
     }
   }
 
@@ -77,9 +90,32 @@ async function startServer() {
           break;
         }
 
+        case 'rooms:subscribe': {
+          lobbySubscribers.add(ws);
+          send(ws, {
+            type: 'rooms:updated',
+            rooms: roomManager.getOpenRooms(),
+            queueCount: roomManager.getQueueLength(),
+          });
+          break;
+        }
+
+        case 'rooms:unsubscribe': {
+          lobbySubscribers.delete(ws);
+          break;
+        }
+
         case 'room:create': {
-          roomManager.leaveRoom(currentToken);
-          const created = roomManager.createRoom(msg.name, msg.rules);
+          const prevLeft = roomManager.leaveRoom(currentToken);
+          if (prevLeft && prevLeft.room) {
+            broadcastToRoom(prevLeft.code, { type: 'room:updated', room: prevLeft.room });
+            broadcastToRoom(prevLeft.code, {
+              type: 'opponent:left',
+              name: prevLeft.leftName,
+              reason: prevLeft.reason,
+            });
+          }
+          const created = roomManager.createRoom(msg.name, msg.rules, undefined, Boolean(msg.isPrivate));
           bindToken(ws, created.token);
           send(ws, {
             type: 'room:joined',
@@ -87,16 +123,26 @@ async function startServer() {
             seat: created.seat,
             token: created.token,
           });
+          broadcastOpenRooms();
           break;
         }
 
         case 'room:join': {
           if (!msg.token || msg.token !== currentToken) {
-            roomManager.leaveRoom(currentToken);
+            const prevLeft = roomManager.leaveRoom(currentToken);
+            if (prevLeft && prevLeft.room) {
+              broadcastToRoom(prevLeft.code, { type: 'room:updated', room: prevLeft.room });
+              broadcastToRoom(prevLeft.code, {
+                type: 'opponent:left',
+                name: prevLeft.leftName,
+                reason: prevLeft.reason,
+              });
+            }
           }
           const res = roomManager.joinRoom(msg.code, msg.name, msg.token);
           if (!res.ok) {
             send(ws, { type: 'error', code: res.code, message: res.message });
+            broadcastOpenRooms();
             return;
           }
           bindToken(ws, res.token);
@@ -105,13 +151,23 @@ async function startServer() {
             room: res.room,
             seat: res.seat,
             token: res.token,
+            isReconnect: res.isReconnect,
           });
           broadcastToRoom(res.room.code, { type: 'room:updated', room: res.room }, res.token);
+          broadcastOpenRooms();
           break;
         }
 
         case 'room:quickmatch': {
-          roomManager.leaveRoom(currentToken);
+          const prevLeft = roomManager.leaveRoom(currentToken);
+          if (prevLeft && prevLeft.room) {
+            broadcastToRoom(prevLeft.code, { type: 'room:updated', room: prevLeft.room });
+            broadcastToRoom(prevLeft.code, {
+              type: 'opponent:left',
+              name: prevLeft.leftName,
+              reason: prevLeft.reason,
+            });
+          }
           const match = roomManager.enqueueQuickMatch(currentToken, msg.name, msg.rules);
           if (!match.matched) {
             send(ws, { type: 'queue:waiting', position: match.position });
@@ -125,6 +181,7 @@ async function startServer() {
               });
             }
           }
+          broadcastOpenRooms();
           break;
         }
 
@@ -133,11 +190,33 @@ async function startServer() {
           const left = roomManager.leaveRoom(currentToken);
           if (left && left.room) {
             broadcastToRoom(left.code, { type: 'room:updated', room: left.room });
+            broadcastToRoom(left.code, {
+              type: 'opponent:left',
+              name: left.leftName,
+              reason: left.reason,
+            });
           }
           if (removedQueue && !left) {
             send(ws, { type: 'queue:cancelled' });
           }
           send(ws, { type: 'room:left' });
+          broadcastOpenRooms();
+          break;
+        }
+
+        case 'room:forfeit': {
+          const res = roomManager.forfeit(currentToken);
+          if (!res.ok) {
+            send(ws, { type: 'error', code: res.code, message: res.message });
+            return;
+          }
+          broadcastToRoom(res.room.code, { type: 'room:updated', room: res.room });
+          broadcastToRoom(
+            res.room.code,
+            { type: 'opponent:left', name: res.forfeiterName, reason: 'forfeit' },
+            currentToken,
+          );
+          broadcastOpenRooms();
           break;
         }
 
@@ -191,6 +270,7 @@ async function startServer() {
         case 'reaction:send': {
           const ref = roomManager.getPlayerRef(currentToken);
           if (!ref || !roomManager.validateReaction(msg.reactionId)) return;
+          if (!roomManager.canSendReaction(currentToken)) return;
           broadcastToRoom(ref.code, {
             type: 'reaction:received',
             seat: ref.seat,
@@ -213,6 +293,7 @@ async function startServer() {
     });
 
     ws.on('close', () => {
+      lobbySubscribers.delete(ws);
       const tok = tokenBySocket.get(ws);
       if (!tok) return;
       if (socketsByToken.get(tok) === ws) {
@@ -223,11 +304,13 @@ async function startServer() {
       if (ref && updated) {
         broadcastToRoom(ref.code, { type: 'room:updated', room: updated }, tok);
       }
+      broadcastOpenRooms();
     });
   });
 
-  // Authoritative turn timer & room cleanup loop
+  // Authoritative turn timer, RPS transitions & room cleanup loop
   setInterval(() => {
+    const prevRoomCount = roomManager.getOpenRooms().length;
     const events = roomManager.tick();
     for (const ev of events) {
       if (ev.targetRoom) {
@@ -236,7 +319,10 @@ async function startServer() {
         send(socketsByToken.get(ev.targetToken), ev.message);
       }
     }
-  }, 1000);
+    if (roomManager.getOpenRooms().length !== prevRoomCount) {
+      broadcastOpenRooms();
+    }
+  }, 250);
 
   if (isProd) {
     const distDir = path.resolve(process.cwd(), 'dist');

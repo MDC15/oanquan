@@ -47,7 +47,7 @@ import {
   resolveRps,
   type RpsChoice,
 } from './game/rps';
-import type { RoomSnapshot, ServerToClientMessage } from './game/netTypes';
+import type { PublicRoomSummary, RoomSnapshot, ServerToClientMessage } from './game/netTypes';
 import { TitleEmblem } from './components/TitleEmblem';
 import { LobbyModal } from './components/LobbyModal';
 import { StatusModal } from './components/StatusModal';
@@ -132,13 +132,18 @@ export default function App() {
   // Online multiplayer state
   const [lobbyOpen, setLobbyOpen] = useState(false);
   const [playerName, setPlayerName] = useState<string>(getSavedPlayerName);
+  const [roomIsPrivate, setRoomIsPrivate] = useState(false);
+  const [openRooms, setOpenRooms] = useState<PublicRoomSummary[]>([]);
+  const [queueCount, setQueueCount] = useState(0);
   const [netConnected, setNetConnected] = useState(false);
   const [waitingQueue, setWaitingQueue] = useState(false);
   const [activeRoom, setActiveRoom] = useState<RoomSnapshot | null>(null);
   const [mySeat, setMySeat] = useState<PlayerId>(0);
   const [netError, setNetError] = useState<string | null>(null);
+  const [onlineNotice, setOnlineNotice] = useState<string | null>(null);
   const [timerPct, setTimerPct] = useState<number>(100);
   const [timerSec, setTimerSec] = useState<number>(35);
+  const noticeTimerRef = useRef<number | null>(null);
 
   // Refs for stable event callbacks inside Three.js & WebSocket closures
   const stateRef = useRef({
@@ -788,13 +793,45 @@ export default function App() {
     );
   }, [selectedPit, isMyTurn, viewerSeat, gameState, hintMove, previewSide, leftPreview, rightPreview]);
 
+  const showOnlineNotice = useCallback((text: string) => {
+    setOnlineNotice(text);
+    if (noticeTimerRef.current !== null) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      noticeTimerRef.current = null;
+      setOnlineNotice(null);
+    }, 3200);
+  }, []);
+
+  const clearSavedRoom = useCallback(() => {
+    try {
+      window.sessionStorage.removeItem('oaq_tok');
+      window.sessionStorage.removeItem('oaq_room');
+    } catch {
+      // ignore
+    }
+  }, []);
+
   // WebSocket multiplayer client setup
   const handleServerMessage = useCallback(
     (msg: ServerToClientMessage) => {
+      const vi = stateRef.current.lang === 'vi';
       switch (msg.type) {
         case 'error':
           setNetError(msg.message);
           setWaitingQueue(false);
+          if (msg.code === 'ROOM_NOT_FOUND' || msg.code === 'ROOM_FULL') {
+            clearSavedRoom();
+          }
+          if (stateRef.current.screen === 'playing' || stateRef.current.screen === 'paused') {
+            showOnlineNotice(msg.message);
+          }
+          break;
+
+        case 'rooms:updated':
+          setOpenRooms(msg.rooms);
+          setQueueCount(msg.queueCount);
           break;
 
         case 'queue:waiting':
@@ -805,6 +842,17 @@ export default function App() {
         case 'queue:cancelled':
           setWaitingQueue(false);
           break;
+
+        case 'opponent:left': {
+          if (msg.reason === 'forfeit') {
+            showOnlineNotice(vi ? `${msg.name} đã đầu hàng / rời phòng.` : `${msg.name} forfeited / left.`);
+          } else if (msg.reason === 'disconnect') {
+            showOnlineNotice(vi ? `${msg.name} mất kết nối quá lâu.` : `${msg.name} disconnected.`);
+          } else {
+            showOnlineNotice(vi ? `${msg.name} đã rời phòng.` : `${msg.name} left the room.`);
+          }
+          break;
+        }
 
         case 'room:joined': {
           setNetError(null);
@@ -818,6 +866,9 @@ export default function App() {
           } catch {
             // ignore
           }
+          if (msg.isReconnect) {
+            showOnlineNotice(vi ? 'Đã kết nối lại vào phòng!' : 'Reconnected to room!');
+          }
           if (msg.room.status === 'rps') {
             clearRpsTimers();
             lastOnlineRpsKeyRef.current = '';
@@ -825,6 +876,7 @@ export default function App() {
             stateRef.current.mode = 'online';
             setLobbyOpen(false);
             setRulesOpen(false);
+            setHintMove(null);
             setOnlineMyRpsPicked(Boolean(msg.room.rps?.picked[msg.seat]));
             setGameState(msg.room.state);
             setRpsOpen(true);
@@ -833,8 +885,10 @@ export default function App() {
             engineRef.current?.syncState(msg.room.state);
           } else if (msg.room.status === 'playing') {
             setMode('online');
+            stateRef.current.mode = 'online';
             setGameState(msg.room.state);
             setSelectedPit(null);
+            setPreviewSide(null);
             setHintMove(null);
             setAnimating(false);
             setLobbyOpen(false);
@@ -843,8 +897,16 @@ export default function App() {
             engineRef.current?.setViewerSeat(msg.seat);
             engineRef.current?.setOpponentHover(null);
             engineRef.current?.syncState(msg.room.state);
-            engineRef.current?.setScreenMode('playing');
+            engineRef.current?.setScreenMode('playing', true);
             audioRef.current?.playTurnStart(msg.room.state.turn === msg.seat);
+          } else if (msg.room.status === 'gameover') {
+            setMode('online');
+            stateRef.current.mode = 'online';
+            setGameState(msg.room.state);
+            setLobbyOpen(false);
+            setRpsOpen(false);
+            setAnimating(false);
+            setScreen('gameover');
           }
           break;
         }
@@ -855,6 +917,7 @@ export default function App() {
           const rps = msg.room.rps;
           if (rps) {
             setMode('online');
+            stateRef.current.mode = 'online';
             setLobbyOpen(false);
             setRpsOpen(true);
             setOnlineMyRpsPicked(rps.picked[seat]);
@@ -876,6 +939,20 @@ export default function App() {
         case 'room:updated': {
           setActiveRoom(msg.room);
           const seat = stateRef.current.mySeat;
+
+          if (msg.room.status === 'waiting') {
+            clearRpsTimers();
+            pendingOnlineMoveRef.current = null;
+            setRpsOpen(false);
+            setOnlineMyRpsPicked(false);
+            setAnimating(false);
+            setSelectedPit(null);
+            setHintMove(null);
+            setLobbyOpen(true);
+            setScreen('title');
+            break;
+          }
+
           if (msg.room.status === 'rps') {
             lastAppliedSeqRef.current = msg.room.lastMoveSeq;
             lastOnlineRpsKeyRef.current = '';
@@ -884,6 +961,7 @@ export default function App() {
             stateRef.current.mode = 'online';
             setLobbyOpen(false);
             setGameState(msg.room.state);
+            setHintMove(null);
             setOnlineMyRpsPicked(Boolean(msg.room.rps?.picked[seat]));
             setRpsOpen(true);
             setScreen('title');
@@ -891,6 +969,34 @@ export default function App() {
             engineRef.current?.syncState(msg.room.state);
             break;
           }
+
+          if (msg.room.status === 'gameover') {
+            const isNormalEndAnim =
+              stateRef.current.animating &&
+              pendingOnlineMoveRef.current !== null &&
+              msg.room.lastMoveSeq <= lastAppliedSeqRef.current;
+            if (!isNormalEndAnim) {
+              pendingOnlineMoveRef.current = null;
+              lastAppliedSeqRef.current = msg.room.lastMoveSeq;
+              setGameState(msg.room.state);
+              setSelectedPit(null);
+              setPreviewSide(null);
+              setHintMove(null);
+              setAnimating(false);
+              setRpsOpen(false);
+              setLobbyOpen(false);
+              setScreen('gameover');
+              engineRef.current?.clearPreviewArc();
+              engineRef.current?.syncState(msg.room.state);
+              if (msg.room.state.winner === seat || msg.room.state.winner === 'draw') {
+                audioRef.current?.playVictory();
+              } else {
+                audioRef.current?.playDefeat();
+              }
+            }
+            break;
+          }
+
           const isNormalMidAnim =
             msg.room.status === 'playing' &&
             stateRef.current.animating &&
@@ -903,6 +1009,7 @@ export default function App() {
             lastAppliedSeqRef.current = msg.room.lastMoveSeq;
             pendingOnlineMoveRef.current = null;
             setMode('online');
+            stateRef.current.mode = 'online';
             setGameState(msg.room.state);
             setSelectedPit(null);
             setPreviewSide(null);
@@ -914,7 +1021,7 @@ export default function App() {
             setScreen('playing');
             engineRef.current?.setViewerSeat(seat);
             engineRef.current?.syncState(msg.room.state);
-            engineRef.current?.setScreenMode('playing');
+            engineRef.current?.setScreenMode('playing', true);
             audioRef.current?.playTurnStart(msg.room.state.turn === seat);
           }
           break;
@@ -923,6 +1030,7 @@ export default function App() {
         case 'room:left':
           setActiveRoom(null);
           setWaitingQueue(false);
+          clearSavedRoom();
           if (stateRef.current.mode === 'online') {
             setRpsOpen(false);
           }
@@ -953,22 +1061,52 @@ export default function App() {
           break;
       }
     },
-    [pushReaction],
+    [pushReaction, clearRpsTimers, showOnlineNotice, clearSavedRoom],
   );
 
   useEffect(() => {
     const client = new GameNetClient({
       onMessage: handleServerMessage,
       onStatusChange: (st) => setNetConnected(st === 'open'),
+      onOpen: (isReconnect) => {
+        if (!isReconnect) return;
+        try {
+          const savedRoom = window.sessionStorage.getItem('oaq_room');
+          const savedTok = window.sessionStorage.getItem('oaq_tok');
+          if (savedRoom && savedTok && stateRef.current.activeRoom) {
+            client.send({
+              type: 'room:join',
+              code: savedRoom,
+              name: getSavedPlayerName(),
+              token: savedTok,
+            });
+          }
+        } catch {
+          // ignore
+        }
+      },
     });
     netRef.current = client;
     client.connect();
 
     return () => {
+      if (noticeTimerRef.current !== null) {
+        window.clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
       client.close();
       netRef.current = null;
     };
   }, [handleServerMessage]);
+
+  // Subscribe to open public rooms while LobbyModal is open
+  useEffect(() => {
+    if (!lobbyOpen) return;
+    netRef.current?.send({ type: 'rooms:subscribe' });
+    return () => {
+      netRef.current?.send({ type: 'rooms:unsubscribe' });
+    };
+  }, [lobbyOpen]);
 
   // Turn countdown timer readout for Online mode
   useEffect(() => {
@@ -1066,7 +1204,7 @@ export default function App() {
   };
 
   const handleHint = () => {
-    if (!isMyTurn) return;
+    if (mode === 'online' || !isMyTurn) return;
     audioRef.current?.unlock();
     const move = getHintMove(gameState);
     if (move) {
@@ -1117,6 +1255,22 @@ export default function App() {
     }
   };
 
+  const handleForfeitOnline = () => {
+    if (mode !== 'online') return;
+    netRef.current?.send({ type: 'room:forfeit' });
+  };
+
+  const handleFindNewOnlineMatch = () => {
+    netRef.current?.send({ type: 'room:leave' });
+    setActiveRoom(null);
+    setWaitingQueue(false);
+    clearSavedRoom();
+    setRpsOpen(false);
+    setScreen('title');
+    setNetError(null);
+    setLobbyOpen(true);
+  };
+
   const handleReturnHome = () => {
     clearRpsTimers();
     if (aiTimerRef.current !== null) {
@@ -1128,6 +1282,7 @@ export default function App() {
     if (mode === 'online' || stateRef.current.activeRoom !== null) {
       netRef.current?.send({ type: 'room:leave' });
       setActiveRoom(null);
+      clearSavedRoom();
     }
     setWaitingQueue(false);
     setLobbyOpen(false);
@@ -1641,17 +1796,19 @@ export default function App() {
                   className="flex max-w-[94vw] items-center gap-1 rounded-2xl border border-[#e6b85c]/40 px-2 py-1.5 shadow-2xl short:py-1"
                   style={{ backgroundColor: 'rgba(34, 17, 11, 0.92)' }}
                 >
-                  <button
-                    type="button"
-                    disabled={!isMyTurn}
-                    onClick={handleHint}
-                    tabIndex={-1}
-                    aria-label={isVi ? 'Gợi ý nước đi' : 'Hint'}
-                    className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10 disabled:opacity-35 short:min-h-[36px] short:px-2.5"
-                  >
-                    <Lightbulb className="h-4 w-4 text-[#7ceec3]" />
-                    <span className="hidden sm:inline">{isVi ? 'Gợi ý' : 'Hint'}</span>
-                  </button>
+                  {mode !== 'online' && (
+                    <button
+                      type="button"
+                      disabled={!isMyTurn}
+                      onClick={handleHint}
+                      tabIndex={-1}
+                      aria-label={isVi ? 'Gợi ý nước đi' : 'Hint'}
+                      className="flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-[#f2dfbe] hover:bg-white/10 disabled:opacity-35 short:min-h-[36px] short:px-2.5"
+                    >
+                      <Lightbulb className="h-4 w-4 text-[#7ceec3]" />
+                      <span className="hidden sm:inline">{isVi ? 'Gợi ý' : 'Hint'}</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1749,6 +1906,20 @@ export default function App() {
         </div>
       )}
 
+      {/* ONLINE DISCONNECT / NOTICE BANNER */}
+      {(onlineNotice || (mode === 'online' && screen === 'playing' && oppInfo && !oppInfo.connected)) && (
+        <div
+          className="pointer-events-none fixed left-1/2 top-16 z-30 -translate-x-1/2 rounded-xl border border-[#e6b85c]/55 px-4 py-1.5 text-center text-xs font-semibold text-[#ffe6a8] shadow-xl short:top-12"
+          style={{ backgroundColor: 'rgba(54, 23, 14, 0.94)' }}
+        >
+          {onlineNotice
+            ? onlineNotice
+            : isVi
+              ? `${oppInfo?.name} tạm mất kết nối · Đang chờ vào lại...`
+              : `${oppInfo?.name} disconnected · Waiting to reconnect...`}
+        </div>
+      )}
+
       {/* MULTIPLAYER LOBBY MODAL */}
       {lobbyOpen && (
         <LobbyModal
@@ -1757,8 +1928,12 @@ export default function App() {
           onPlayerNameChange={handleNameChange}
           rules={rules}
           onToggleQuanNon={() => setRules((r) => ({ ...r, allowQuanNon: !r.allowQuanNon }))}
+          isPrivate={roomIsPrivate}
+          onTogglePrivate={() => setRoomIsPrivate((v) => !v)}
           connected={netConnected}
           waitingQueue={waitingQueue}
+          queueCount={queueCount}
+          openRooms={openRooms}
           activeRoom={activeRoom}
           errorMsg={netError}
           onQuickMatch={() => {
@@ -1777,6 +1952,7 @@ export default function App() {
               type: 'room:create',
               name: playerName,
               rules,
+              isPrivate: roomIsPrivate,
             });
           }}
           onJoinRoom={(code) => {
@@ -1802,12 +1978,14 @@ export default function App() {
             netRef.current?.send({ type: 'room:leave' });
             setWaitingQueue(false);
             setActiveRoom(null);
+            clearSavedRoom();
           }}
           onClose={() => {
             if (activeRoom?.status === 'waiting' || waitingQueue) {
               netRef.current?.send({ type: 'room:leave' });
               setActiveRoom(null);
               setWaitingQueue(false);
+              clearSavedRoom();
             }
             setLobbyOpen(false);
           }}
@@ -1860,9 +2038,13 @@ export default function App() {
           state={gameState}
           viewerSeat={viewerSeat}
           names={playerNames}
+          roomCode={activeRoom?.code}
+          opponentLeft={mode === 'online' && Boolean(activeRoom) && !oppInfo}
           rematchVoted={myInfo?.wantsRematch}
           opponentWantsRematch={oppInfo?.wantsRematch}
           onResume={handleResume}
+          onForfeit={mode === 'online' ? handleForfeitOnline : undefined}
+          onFindNewMatch={mode === 'online' ? handleFindNewOnlineMatch : undefined}
           onRestart={handleRestartOrRematch}
           onHome={handleReturnHome}
         />

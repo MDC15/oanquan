@@ -524,8 +524,11 @@ export class OAnQuanEngine {
   setScreenMode(mode: 'title' | 'playing' | 'paused' | 'gameover', instant = false): void {
     this.screenMode = mode;
     this.updateCameraTargets(instant);
+    if (instant) {
+      this.renderer.render(this.scene, this.camera);
+    }
     if (mode === 'playing') {
-      this.badgeUpdateAccum = 1;
+      this.refreshBadgePositions();
     } else {
       this.clearPreviewArc();
     }
@@ -825,6 +828,7 @@ export class OAnQuanEngine {
       this.camera.position.copy(this.desiredCamPos);
       this.currentLookAt.copy(this.desiredLookAt);
       this.camera.lookAt(this.currentLookAt);
+      this.camera.updateMatrixWorld();
     }
   }
 

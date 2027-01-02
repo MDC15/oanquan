@@ -50,6 +50,7 @@ export interface GameState {
   turnNumber: number;
   phase: 'playing' | 'gameover';
   winner: PlayerId | 'draw' | null;
+  winReason?: 'normal' | 'forfeit' | 'disconnect';
   rules: RuleOptions;
   stats: [PlayerStats, PlayerStats];
 }

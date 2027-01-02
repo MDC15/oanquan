@@ -1,4 +1,4 @@
-import { RotateCcw, Home, Play } from 'lucide-react';
+import { RotateCcw, Home, Play, Flag, Users } from 'lucide-react';
 import type { GameMode, GameState, Language, PlayerId } from '../game/types';
 import { QuanStoneIcon } from './ReactionIcons';
 
@@ -9,9 +9,13 @@ interface StatusModalProps {
   state: GameState;
   viewerSeat: PlayerId;
   names: [string, string];
+  roomCode?: string;
+  opponentLeft?: boolean;
   rematchVoted?: boolean;
   opponentWantsRematch?: boolean;
   onResume?: () => void;
+  onForfeit?: () => void;
+  onFindNewMatch?: () => void;
   onRestart: () => void;
   onHome: () => void;
 }
@@ -23,9 +27,13 @@ export function StatusModal({
   state,
   viewerSeat,
   names,
+  roomCode,
+  opponentLeft,
   rematchVoted,
   opponentWantsRematch,
   onResume,
+  onForfeit,
+  onFindNewMatch,
   onRestart,
   onHome,
 }: StatusModalProps) {
@@ -37,8 +45,15 @@ export function StatusModal({
 
   const isWinner = state.winner === viewerSeat;
   const isDraw = state.winner === 'draw';
+  const isOnline = mode === 'online';
 
-  let heading = isVi ? 'Tạm Dừng' : 'Paused';
+  let heading = isOnline
+    ? isVi
+      ? 'Tùy Chọn Trận'
+      : 'Match Menu'
+    : isVi
+      ? 'Tạm Dừng'
+      : 'Paused';
   if (kind === 'gameover') {
     if (isDraw) {
       heading = isVi ? 'Hòa Nhau!' : 'Draw!';
@@ -50,6 +65,25 @@ export function StatusModal({
     } else {
       heading = isVi ? 'Thất Bại' : 'Defeat';
     }
+  }
+
+  let subReason: string | null = null;
+  if (kind === 'gameover' && state.winReason === 'forfeit') {
+    subReason = isWinner
+      ? isVi
+        ? 'Đối thủ đã đầu hàng hoặc rời phòng.'
+        : 'Opponent forfeited or left the match.'
+      : isVi
+        ? 'Bạn đã đầu hàng ván này.'
+        : 'You forfeited this match.';
+  } else if (kind === 'gameover' && state.winReason === 'disconnect') {
+    subReason = isWinner
+      ? isVi
+        ? 'Đối thủ mất kết nối quá lâu.'
+        : 'Opponent disconnected and did not return.'
+      : isVi
+        ? 'Mất kết nối quá lâu.'
+        : 'Disconnected too long.';
   }
 
   return (
@@ -76,6 +110,27 @@ export function StatusModal({
         >
           {heading}
         </h2>
+
+        {isOnline && roomCode && (
+          <div className="mt-1 inline-flex items-center gap-1.5 rounded-md border border-[#d6a64c]/30 bg-[#25110b] px-2.5 py-0.5 text-[11px] font-medium text-[#d8c19e]">
+            <span>{isVi ? 'Phòng' : 'Room'}</span>
+            <span className="font-mono font-bold tracking-wider text-[#ffe18c]">{roomCode}</span>
+          </div>
+        )}
+
+        {subReason && (
+          <p className="mt-2 text-xs font-medium text-[#f2ce73] short:mt-1 short:text-[11px]">
+            {subReason}
+          </p>
+        )}
+
+        {kind === 'paused' && isOnline && (
+          <p className="mt-2 text-xs text-[#cbb592] short:mt-1 short:text-[11px]">
+            {isVi
+              ? 'Trận online vẫn đang chạy theo thời gian thực.'
+              : 'The online match timer continues running in real time.'}
+          </p>
+        )}
 
         {kind === 'gameover' && (
           <>
@@ -125,7 +180,13 @@ export function StatusModal({
               </p>
             )}
 
-            {mode === 'online' && opponentWantsRematch && !rematchVoted && (
+            {isOnline && opponentLeft && (
+              <p className="mt-3 text-xs font-medium text-[#e7b49e] short:mt-2 short:text-[11px]">
+                {isVi ? 'Đối thủ đã rời phòng.' : 'Opponent has left the room.'}
+              </p>
+            )}
+
+            {isOnline && !opponentLeft && opponentWantsRematch && !rematchVoted && (
               <p className="mt-3 text-xs font-medium text-[#7fe6bc] short:mt-2 short:text-[11px]">
                 {isVi ? 'Đối thủ muốn đấu lại!' : 'Opponent wants a rematch!'}
               </p>
@@ -145,30 +206,50 @@ export function StatusModal({
             </button>
           )}
 
-          <button
-            type="button"
-            data-start="true"
-            onClick={onRestart}
-            disabled={kind === 'gameover' && mode === 'online' && rematchVoted}
-            className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold transition-colors short:min-h-[40px] short:flex-1 short:px-3 short:text-xs ${
-              kind === 'gameover'
-                ? 'bg-[#d9a23e] text-[#23100a] hover:bg-[#e8b654] disabled:opacity-60'
-                : 'border border-[#e6b85c]/45 bg-[#3a1d13] text-[#f7e7c8] hover:bg-[#4e271a]'
-            }`}
-          >
-            <RotateCcw className="h-4 w-4" />
-            {kind === 'gameover' && mode === 'online'
-              ? rematchVoted
-                ? isVi
-                  ? 'Đang chờ đối thủ...'
-                  : 'Waiting for opponent...'
+          {kind === 'paused' && isOnline && onForfeit ? (
+            <button
+              type="button"
+              onClick={onForfeit}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-[#e36850]/55 bg-[#4d1a12] px-5 text-sm font-semibold text-[#ffd7ce] transition-colors hover:bg-[#662318] short:min-h-[40px] short:flex-1 short:px-3 short:text-xs"
+            >
+              <Flag className="h-4 w-4" />
+              {isVi ? 'Đầu hàng' : 'Forfeit'}
+            </button>
+          ) : kind === 'gameover' && isOnline && opponentLeft && onFindNewMatch ? (
+            <button
+              type="button"
+              onClick={onFindNewMatch}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#d9a23e] px-5 text-sm font-semibold text-[#23100a] transition-colors hover:bg-[#e8b654] short:min-h-[40px] short:flex-1 short:px-3 short:text-xs"
+            >
+              <Users className="h-4 w-4" />
+              {isVi ? 'Tìm trận mới' : 'Find New Match'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              data-start="true"
+              onClick={onRestart}
+              disabled={kind === 'gameover' && isOnline && (rematchVoted || opponentLeft)}
+              className={`flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold transition-colors short:min-h-[40px] short:flex-1 short:px-3 short:text-xs ${
+                kind === 'gameover'
+                  ? 'bg-[#d9a23e] text-[#23100a] hover:bg-[#e8b654] disabled:opacity-60'
+                  : 'border border-[#e6b85c]/45 bg-[#3a1d13] text-[#f7e7c8] hover:bg-[#4e271a]'
+              }`}
+            >
+              <RotateCcw className="h-4 w-4" />
+              {kind === 'gameover' && isOnline
+                ? rematchVoted
+                  ? isVi
+                    ? 'Đang chờ đối thủ...'
+                    : 'Waiting for opponent...'
+                  : isVi
+                    ? 'Đấu lại'
+                    : 'Rematch'
                 : isVi
-                  ? 'Đấu lại'
-                  : 'Rematch'
-              : isVi
-                ? 'Chơi lại'
-                : 'Play Again'}
-          </button>
+                  ? 'Chơi lại'
+                  : 'Play Again'}
+            </button>
+          )}
 
           <button
             type="button"

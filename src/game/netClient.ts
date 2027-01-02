@@ -5,6 +5,7 @@ export type ConnectionState = 'closed' | 'connecting' | 'open';
 export interface NetClientHandlers {
   onMessage: (msg: ServerToClientMessage) => void;
   onStatusChange?: (state: ConnectionState) => void;
+  onOpen?: (isReconnect: boolean) => void;
 }
 
 export class GameNetClient {
@@ -13,6 +14,7 @@ export class GameNetClient {
   private queue: ClientToServerMessage[] = [];
   private reconnectTimer: number | null = null;
   private manuallyClosed = false;
+  private hasConnectedOnce = false;
   private state: ConnectionState = 'closed';
 
   constructor(handlers: NetClientHandlers) {
@@ -37,7 +39,10 @@ export class GameNetClient {
     this.ws = ws;
 
     ws.onopen = () => {
+      const isReconnect = this.hasConnectedOnce;
+      this.hasConnectedOnce = true;
       this.setState('open');
+      this.handlers.onOpen?.(isReconnect);
       while (this.queue.length > 0 && ws.readyState === WebSocket.OPEN) {
         const next = this.queue.shift()!;
         ws.send(JSON.stringify(next));

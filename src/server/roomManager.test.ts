@@ -80,6 +80,19 @@ test('room create, join triggers Oẳn Tù Xì, draw -> win starts match with wi
   assert.equal(rejoin.seat, 1);
   assert.equal(rejoin.room.players.find((p) => p.seat === 1)?.connected, true);
 
+  // Rematch is rejected mid-game
+  const earlyRematch = rm.voteRematch(host.token);
+  assert.equal(earlyRematch.ok, false);
+  if (!earlyRematch.ok) assert.equal(earlyRematch.code, 'GAME_NOT_OVER');
+
+  // Forfeit ends game with opponent winning
+  const forfeited = rm.forfeit(guestJoin.token);
+  assert.equal(forfeited.ok, true);
+  if (!forfeited.ok) return;
+  assert.equal(forfeited.room.status, 'gameover');
+  assert.equal(forfeited.room.state.winner, 0);
+  assert.equal(forfeited.room.state.winReason, 'forfeit');
+
   // Rematch requires both votes and runs a fresh Oẳn Tù Xì
   const v0 = rm.voteRematch(host.token);
   assert.equal(v0.ok, true);
@@ -92,6 +105,69 @@ test('room create, join triggers Oẳn Tù Xì, draw -> win starts match with wi
     assert.equal(v1.room.status, 'rps');
     assert.equal(v1.room.rps?.round, 1);
   }
+});
+
+test('open rooms list excludes private rooms and reaction cooldown throttles spam', () => {
+  let fakeNow = 2000;
+  const rm = new RoomManager({ now: () => fakeNow });
+
+  const pub = rm.createRoom('An', { allowQuanNon: false }, undefined, false);
+  const priv = rm.createRoom('Bình', { allowQuanNon: true }, undefined, true);
+  assert.equal(rm.getOpenRooms().length, 1);
+  assert.equal(rm.getOpenRooms()[0].code, pub.room.code);
+  assert.equal(rm.getOpenRooms()[0].allowQuanNon, false);
+
+  // Joining public room removes it from open list
+  rm.joinRoom(pub.room.code, 'Chi');
+  assert.equal(rm.getOpenRooms().length, 0);
+  assert.equal(priv.room.isPrivate, true);
+
+  // Reaction cooldown is 750ms
+  assert.equal(rm.canSendReaction(pub.token), true);
+  assert.equal(rm.canSendReaction(pub.token), false);
+  fakeNow += 800;
+  assert.equal(rm.canSendReaction(pub.token), true);
+});
+
+test('leaveRoom mid-game awards forfeit and disconnect grace expiry awards disconnect win', () => {
+  let fakeNow = 1000;
+  const rm = new RoomManager({ now: () => fakeNow, turnDurationMs: 60000 });
+  const a = rm.createRoom('A');
+  const b = rm.joinRoom(a.room.code, 'B');
+  assert.equal(b.ok, true);
+  if (!b.ok) return;
+
+  rm.submitRpsPick(a.token, 'scissors');
+  rm.submitRpsPick(b.token, 'paper');
+  fakeNow += 2500;
+  rm.tick();
+  assert.equal(rm.getRoom(a.room.code)?.status, 'playing');
+
+  // Disconnect B past grace window -> A wins by disconnect
+  rm.markDisconnected(b.token);
+  fakeNow += 46000;
+  const events = rm.tick();
+  assert.equal(events.some((e) => e.message.type === 'room:updated'), true);
+  assert.equal(events.some((e) => e.message.type === 'opponent:left'), true);
+  const room = rm.getRoom(a.room.code)!;
+  assert.equal(room.status, 'gameover');
+  assert.equal(room.state.winner, 0);
+  assert.equal(room.state.winReason, 'disconnect');
+
+  // Now test explicit leave during playing
+  const c = rm.createRoom('C');
+  const d = rm.joinRoom(c.room.code, 'D');
+  assert.equal(d.ok, true);
+  if (!d.ok) return;
+  rm.submitRpsPick(c.token, 'rock');
+  rm.submitRpsPick(d.token, 'scissors');
+  fakeNow += 2500;
+  rm.tick();
+  const left = rm.leaveRoom(c.token);
+  assert.equal(left?.reason, 'forfeit');
+  assert.equal(left?.room?.status, 'gameover');
+  assert.equal(left?.room?.state.winner, 1);
+  assert.equal(left?.room?.state.winReason, 'forfeit');
 });
 
 test('quickmatch pairs two waiting players cleanly into Oẳn Tù Xì', () => {
